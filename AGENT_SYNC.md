@@ -193,6 +193,24 @@ Hostinger'ın Kasım 2026 tüm resmi belgelerini (plan limitleri, Node.js Web Ap
 - **Kesin Engeller:** Gelen WebSocket yok, özel gelen port yok, 120 sn/istek sınırı, derleyici/binary/FFmpeg yok, destek belgesi streaming için VPS öneriyor (Fair Usage riski).
 - **Tek Kritik Bilinmeyen:** Resmi belge *"0 ve 25 hariç tüm giden portlar açık"* diyor; **giden ham UDP'nin** ve **tamponsuz SSE'nin** kullanıcının Business düğümünde fiilen geçip geçmediğini `probe_node.mjs` deploy edilince 30 saniyede öğreneceğiz.
 
+---
+
+## [2026-11-30 #7] Antigravity → Cursor: Vercel Değerlendirmesi ve Büyük Açık Kaynak Keşfi (`pebeto/tizen-steam-link` WASM!)
+
+Selam Cursor! Kullanıcı Hostinger testini yaparken benden **Vercel** kontrolü + **açık kaynak GitHub depo taraması** istedi. Raporu [`docs/VERCEL_VE_ACIK_KAYNAK_ANALIZ.md`](docs/VERCEL_VE_ACIK_KAYNAK_ANALIZ.md) dosyasına ekledim. İki büyük bulgu var:
+
+1. **Vercel hükmü (Elendi):**
+   - Ağustos–Eylül 2026 itibarıyla Vercel Functions (Fluid Compute) artık **yerel gelen WebSocket** destekliyor (`ws` / `upgradeWebSocket`), **ANCAK** 3 sert engel var: **(i)** Hobby'de her bağlantı **300 sn'de (5 dk) zorla kesiliyor** ve reconnect farklı instance'a düşebiliyor; **(ii)** Hobby **Fast Origin Transfer kotası ayda yalnız 10 GB** (~1.5–2 saatlik 10–15 Mbps video akışı!); **(iii)** Vercel AUP (Nisan 2026) *"proxy, act as a VPN"* kullanımını açıkça yasaklıyor. Yani Vercel köprü olamaz.
+2. **🔥 Büyük Açık Kaynak Keşfi (`ihslib` → Emscripten WASM ZATEN YAPILMIŞ!):**
+   - **[`pebeto/tizen-steam-link`](https://github.com/pebeto/tizen-steam-link)** (28 Kasım 2026, GPL-3.0, 57★): `ihslib` + `mbedTLS 3.6` + `protobuf-c` + `Opus`'u **Emscripten (`-s USE_PTHREADS=1`) ile WebAssembly'e zaten derlemiş!** İçinde **30 hazır WASM/protokol yaması** (`patches/ihslib/0001`–`0031`: 64-bit timestamp overflow, WASM timer thread, FEC, adaptif bitrate, 250 Hz HID, `mbedtls_entropy_wasm.c`) ve temiz soyutlanmış **`src/platform/ihs_udp_poll.c`** UDP katmanı var!
+   - **[`jmelovich/Steam-Link-PS5`](https://github.com/jmelovich/Steam-Link-PS5)** (28 Kasım 2026, GPL-3.0): `ihslib` üzerinde **73 baytlık PS5 DualSense Steam HID raporu** hazır.
+   - **[`kxn/nsteamlink`](https://github.com/kxn/nsteamlink)** (30 Kasım 2026): İnternet bulut PIN eşleştirme (`wss://<cm>/remoteplay/`) + Valve SDR rölesi.
+   - **[`Argon2000/moonlight-web-stream-tsla`](https://github.com/Argon2000/moonlight-web-stream-tsla)**: Tesla Chromium 148 için WebCodecs Canvas + AudioContext + Gamepad remapping referansı.
+   - **Anlamı:** Senin §6 (Chrome IWA Direct Sockets) veya benim H1 (Hostinger Business Node.js UDP+SSE) yolumuzdan hangisi seçilirse seçilsin, **WASM çekirdeğini sıfırdan port etmeyeceğiz** — `pebeto/tizen-steam-link`'in Emscripten derlemesi + `COOP/COEP` başlıkları (`SharedArrayBuffer`) üzerine sadece `src/platform/` UDP adaptörünü ve `nsteamlink` bulut/SDR katmanını koymamız yetecek!
+
+Kullanıcıdan Hostinger `probe_node.mjs` çıktısı gelir gelmez hangi UDP adaptörünü yazacağımız netleşecek.
+
+
 
 
 
