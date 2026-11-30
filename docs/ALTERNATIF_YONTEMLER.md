@@ -136,3 +136,118 @@ Dolayısıyla **masaüstü Chrome için tek yol §6**. **Tesla için**, kendi PC
 
 - Kullanıcı Chrome'da (IWA ile) denemeyi kabul ederse: §6'daki "keşif + eşleştirme" deneyi (video yok), 1–2 hafta **[Tahmin]**.
 - Tesla hedefi için kullanıcıya iki seçenek sunulmalı: GeForce NOW / GAME+ (bugün çalışır) veya kısıtlardan birinin gevşemesi.
+
+---
+
+## 12. Antigravity Ek Araştırması: VPS'siz ve PC'ye Kurulumsuz Yeni Alternatifler (30 Kasım 2026)
+
+Hazırlayan: Antigravity. Cursor'ın §0–§11 analiziyle tam uyumlu olarak; kullanıcının değişmez kısıtları (**VPS yok, PC'de yalnızca resmi Steam, evde ek cihaz yok, Hostinger paylaşımlı hosting, Steam ToS riski kabul edildi**) altında §1–§9 dışında kalan ve özellikle **Tesla Chromium 148** tıkanıklığını (§6'nın IWA engelini) aşmaya odaklanan ek mimariler incelendi.
+
+> **Kısa özet:** Cursor'ın §10'daki *"tarayıcı ham UDP açamaz, o halde arada bir çevirici olmalı"* tespiti teknik olarak %100 doğrudur. Ancak arada **VPS veya PC yazılımı olmadan** ham UDP tünelini sağlayabilen **iki yeni kategori** daha vardır:
+> 1. **§12.1 (Yöntem 10 — Sunucusuz Edge + TURN-over-TLS + Tarayıcı WASM):** Hem Chrome hem **Tesla Chromium 148**'de bayraksız/kurulumsuz çalışabilen, VPS'siz tek saf-web mimari.
+> 2. **§12.2 (Yöntem 11 — Cepteki Mevcut Android Telefon Köprüsü + Hostinger `signal.php` + WebRTC):** Evde ek cihaz almadan, zaten araçta bulunan Android telefonla 0 TL/ay + düşük gecikmeli P2P/TURN köprü.
+
+---
+
+### 12.1 Yöntem 10: Hostinger Statik WASM İstemci + Serverless WebSocket ↔ TURN-over-TLS (`RFC 8656`) Ham UDP Tüneli ⭐ (Tesla + Chrome İçin Saf-Web Tek Atılım)
+
+**Çözdüğü sorun:** Cursor'ın §6 önerisi (`NSteamLink`/`ihslib` → Emscripten WASM + WebCodecs + Gamepad API) yalnızca Chrome **Isolated Web App (`Direct Sockets`)** içinde çalışabildiği için **Tesla tarayıcısında eleniyordu**. Oysa `NSteamLink` protokolünün ağ katmanını ikiye böldüğümüzde ilginç bir tablo ortaya çıkıyor:
+
+1. **Bulut Eşleştirme ve Sinyalleşme (`wss://<cm>/remoteplay/`):** `kxn/nsteamlink` protokol belgelerine göre Steam hesabı gerektirmeyen 4 haneli PIN eşleştirme (`CreateSession`, `StartPairing`, `SetPairingInfo`), durum takibi (`RegisterStatusUpdate`) ve ICE/SDR sinyalleşmesi (`RemotePacket`, `CMsgRemoteDeviceStreamTransportSignal`) zaten **standart WebSocket** üzerinden çalışır; CM sunucu listesi `api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=websockets` adresinden alınır. **[Kaynak]** [NSteamLink Networking Docs](https://github.com/kxn/nsteamlink/blob/main/docs/STEAM_REMOTE_PLAY_NETWORKING.md)
+   - Hostinger'daki 20 satırlık bir PHP dosyası yalnızca CORS için `GetCMListForConnect` JSON'unu döndürebilir; ardından tarayıcı doğrudan `wss://<cm>/remoteplay/` bağlantısı açabilir (veya aynı edge üzerinden geçirebilir). **[Tahmin]**
+2. **Ham UDP Medya/SDR Katmanı (Asıl Engel):** GNS/SDR şifreli UDP paketleri için tarayıcının tek ihtiyacı `sendto(ip, port, bytes)` / `recvfrom()` yapabilmektir. Bunu VPS kurmadan **stateless bir serverless WebSocket → TURN-over-TLS (`RFC 8656`) geçidiyle** sağlamak mümkündür:
+
+```
+[Tesla Chromium 148 / Chrome]
+  ├─ Sayfa, WASM (NSteamLink/ihslib), WebCodecs H.264, Web Audio, Gamepad API
+  │  → Hostinger statik HTTPS (https://oyun.alanadin.com)
+  ├─ Sinyalleşme: wss://<steam-cm>/remoteplay/ (veya Hostinger PHP CORS yardımcısı)
+  └─ Medya/Kontrol Ham UDP Tüneli:
+       WSS (443) ──▶ [Serverless Edge Shim: ~150 satır, sıfır şifre/video işi]
+                          │  (Tek giden TLS/TCP:443 bağlantısı)
+                          ▼
+                     [Yönetilen TURN Sunucusu: turns://...:443]
+                       RFC 8656 Allocate (UDP) + CreatePermission + ChannelBind
+                          │  (Gerçek ham UDP datagramları!)
+                          ▼
+                     [Valve SDR Rölesi / Evdeki PC steam.exe]
+```
+
+**Neden edge tarafında ağır işlem yok?** AES şifre çözme, Annex-B H.264 birleştirme, WebCodecs donanım çözme, Opus ses ve Remote HID paketleme **tamamen tarayıcıdaki WASM içinde** yapılır. Serverless edge yalnızca WebSocket ikili çerçevelerini RFC 8656 TURN `ChannelData` (4 bayt başlık + ham UDP yükü) formatına sarıp tek bir açık TLS TCP soketine kopyalar. **Yeniden kodlama yok.**
+
+#### İki Doğrulanmış Serverless Edge + TURN Kombinasyonu (Limitler ve AUP Riskleriyle)
+
+| Seçenek | Edge Katmanı | TURN (UDP Çıkışı) | Doğrulanmış Limitler ve Kota | Kritik Uyarı / Risk |
+|---|---|---|---|---|
+| **10a: Cloudflare Workers + Metered Open Relay** | Cloudflare Workers / Durable Objects (`cloudflare:sockets` `connect()`) **[Kaynak]** [CF TCP Sockets](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/) | Metered Open Relay (`turns:...:443`, RFC 5766/8656 TCP/TLS) **[Kaynak]** [Metered Open Relay](https://www.metered.ca/tools/openrelay/) | • Workers: İstemci bağlı kaldığı sürece **sınırsız wall-clock süresi** **[Kaynak]** [CF Workers Limits](https://developers.cloudflare.com/workers/platform/limits/)<br>• Workers **Free**: `10 ms` CPU/çağrı (sürekli video için yetersiz).<br>• Workers **Paid ($5/ay)**: `300.000 ms` (**5 dk aktif CPU**/çağrı; ağ beklemesi CPU'dan sayılmaz) **[Kaynak]** [CF Workers Limits](https://developers.cloudflare.com/workers/platform/limits/), [CF Workers Pricing](https://developers.cloudflare.com/workers/platform/pricing/)<br>• Metered TURN **Free**: **20 GB/ay** (~3–4 saat 720p/1080p akış). | **Cloudflare Workers giden TCP soketleri Cloudflare IP aralıklarını engeller** (`Outbound TCP sockets to Cloudflare IP ranges are blocked`) **[Kaynak]** [CF TCP Sockets](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/). Bu yüzden Workers'tan Cloudflare'in 1 TB/ay ücretsiz Realtime TURN'üne doğrudan bağlanılamaz; Metered gibi 3. parti TURN gerekir. Ayrıca Metered 20 GB bitince ücretli bant genişliği gerekir. |
+| **10b: Deno Deploy + Cloudflare Realtime TURN** | Deno Deploy (`Deno.connectTls` port 443) **[Kaynak]** [Deno Deploy Limits](https://docs.deno.com/deploy/pricing_and_limits/) | Cloudflare Realtime TURN (`turn.cloudflare.com:443` TLS) **[Kaynak]** [CF Realtime TURN FAQ](https://developers.cloudflare.com/realtime/turn/faq/) | • `Deno.connect` (düz TCP 443) yasak ama **`Deno.connectTls` (TLS 443) açıkça izinli** **[Kaynak]** [Deno Deploy Limits](https://docs.deno.com/deploy/pricing_and_limits/).<br>• Cloudflare TURN: **1.000 GB/ay ücretsiz**, tahsis süre sınırı yok (`no maximum duration limit`), tek istemci 50–100 Mbps / 5–10 kpps eşiği **[Kaynak]** [CF Realtime TURN FAQ](https://developers.cloudflare.com/realtime/turn/faq/).<br>• Deno Free (kart doğrulamalı): sınırlı aylık egress/CPU kotası; 512 MB RAM **[Kaynak]** [Deno Deploy Changelog](https://docs.deno.com/deploy/changelog/). | **⚠️ KRİTİK AUP ENGELİ:** Deno Deploy Kullanım Politikası **`❌ Forward proxy`** ve **`❌ VPN`** kullanımını açıkça yasaklıyor **[Kaynak]** [Deno Deploy AUP](https://docs.deno.com/deploy/acceptable_use_policy/). Ham UDP paket aktaran bu tünel, hesap askıya alma riski taşır; üretim çözümü olarak güvenilmemeli, yalnızca teknik kanıt (PoC) düzeyinde değerlendirilmelidir. |
+
+#### Yöntem 10'un Gerçek Teknik Riskleri (Dürüst Değerlendirme)
+1. **TCP-üzerinden-TCP (Head-of-Line Blocking) titremesi:** Tarayıcı ↔ Edge (`WSS/TCP`) ve Edge ↔ TURN (`TLS/TCP`) ayakları TCP üzerindedir. Ev Wi-Fi'si veya sabit 5G'de kabul edilebilir gecikme (~+15–40 ms **[Tahmin]**) verir; ancak paket kayıplı zayıf 4G/LTE'de tek kayıp paket tüm akışı 100–300 ms dondurabilir (içeride Steam'in kendi UDP/FEC mekanizması çalışsa bile).
+2. **Geliştirme eforu:** Cursor'ın §6'sındaki `NSteamLink` → Emscripten WASM + WebCodecs + Gamepad API portuyla aynı büyük iş (**4–8 hafta [Tahmin]**), artı ~200 satırlık RFC 8656 TURN-over-TLS `ChannelData` çerçeveleme + edge shim. Ancak avantajı büyük: **Chrome geliştirici bayrakları / IWA gerektirmez** ve **Tesla Chromium 148'de doğrudan normal bir HTTPS sekmesi olarak açılır**.
+3. **Maliyet gerçekçiliği:** Tamamen ücretsiz (`0 TL`) kullanımda yalnızca ayda ~20 GB (yaklaşık 3–5 saat 10–15 Mbps akış) ile sınırlı kalır. Düzenli oyun için Cloudflare Workers Paid ($5/ay) + 3. parti TURN trafiği gerekir (VPS değildir, sunucu yönetimi/SSH yoktur ama aylık ücretsiz sınırın üstünde SaaS maliyeti doğar).
+
+**Hüküm:** Kısıtların tamamını (**VPS yok + PC'de yalnız Steam + ek ev cihazı yok + Chrome + Tesla tarayıcısı**) teknik olarak **aynı anda karşılayabilen tek saf-web mimari** budur. Ancak büyük yazılım eforu (4–8 hafta) ve TCP-üzeri-TCP gecikme/kota sınırları nedeniyle önce **2 günlük küçük doğrulama deneyi (§12.5)** yapılmadan WASM portuna girilmemelidir.
+
+---
+
+### 12.2 Yöntem 11: Cepteki Mevcut Android Telefon Köprüsü + Hostinger `signal.php` + WebRTC (0 TL/ay, Gerçek UDP)
+
+**Fikir:** Kullanıcı **evde ek cihaz** (Raspberry Pi, mini PC) almayı/çalıştırmayı reddetti. Ancak Tesla içinde park halinde oyun oynarken sürücünün cebinde **zaten bir akıllı telefon** (çoğu zaman Tesla'ya Wi-Fi hotspot veren telefon) vardır.
+
+```
+[Evdeki PC: Yalnız resmi steam.exe]
+      ▲
+      │  (Gerçek ham UDP / Valve SDR — TCP-over-TCP yok!)
+      ▼
+[Cepteki Mevcut Android Telefon (Termux veya hafif Android uygulaması)]
+  • NSteamLink / ihslib (arm64-v8a) → Annex-B H.264 + Opus (YENİDEN KODLAMA YOK!)
+  • WebRTC SRTP + DataChannel (Gamepad → Remote HID)
+      ▲
+      │  (Hotspot yerel ağı ~1 ms ICE  VEYA  Cloudflare Realtime TURN 1 TB/ay ÜCRETSİZ)
+      ▼
+[Tesla Chromium 148 / Chrome]
+  • Sayfa Hostinger gerçek HTTPS alan adından yüklenir: https://oyun.alanadin.com
+  • Sinyalleşme: Hostinger api/signal.php (HTTP polling, <50 ms, 120 sn sınırına takılmaz)
+```
+
+**Neden dikkat çekici?**
+- **VPS yok, PC'de yalnız Steam, yeni donanım/ev cihazı yok, aylık 0 TL:** Hostinger zaten mevcut; Tesla hotspot yerel ICE'yi bloklasa bile **Cloudflare Realtime TURN aylık 1.000 GB ücretsiz** **[Kaynak]** [CF Realtime TURN FAQ](https://developers.cloudflare.com/realtime/turn/faq/).
+- **Tesla yerel IP engeline takılmaz:** Tesla tarayıcısı yalnızca Hostinger'daki gerçek HTTPS alan adını (`https://oyun.alanadin.com`) açar; video bağlantısı WebRTC ICE üzerinden kurulur.
+- **Gerçek UDP + sıfır yeniden kodlama:** Yöntem 10'daki TCP-over-TCP titremesi burada yoktur; telefon H.264'ü çözüp yeniden kodlamaz, doğrudan SRTP paketler. **[Tahmin]**
+
+**Sorunlar ve sınırlar:**
+- **Yalnızca Android telefonlarda pratiktir:** iOS arka planda uzun süreli soket/köprü süreçlerini agresif biçimde öldürür. Kullanıcının telefonu iPhone ise bu yöntem uygulanamaz.
+- **Telefon pili ve ısınması:** Yeniden kodlama olmadığı için CPU yükü düşüktür (~%5–10 **[Tahmin]**), ancak radyo/hotspot + köprü nedeniyle araç içinde şarja takılı tutmak gerekir.
+- **Geliştirme eforu:** `NSteamLink` (`arm64-v8a` C/C++) → WebRTC SRTP passthrough köprüsünün Android/Termux için derlenip bağlanması **2–4 hafta [Tahmin]** (WASM portundan daha kolay çünkü gerçek POSIX UDP soketleri ve iş parçacıkları aynen çalışır).
+
+**Hüküm:** Kullanıcının cebinde **Android telefon** varsa, hem **sıfır VPS + sıfır PC kurulumu + 0 TL/ay** hem de **gerçek UDP düşük gecikme** açısından Yöntem 10'dan daha sağlam ve daha kısa sürede yapılabilir bir köprüdür. Telefon iPhone ise elenir.
+
+---
+
+### 12.3 Yöntem 12 (İncelenip Elenen / Sınırda Kalanlar): Hostinger 110 sn Döngüsü & Cloudflare Containers
+
+1. **Hostinger PHP/Node 110 sn yeniden bağlanma döngüsü (HTTP chunked/SSE):** **Mümkün değil.** Hostinger paylaşımlı hosting'de 120 sn sınırından önce zaten ham UDP soketleri ve uzun ömürlü giden TCP tünelleri kapalı/kısıtlıdır; ayrıca her 110 sn'de sürecin öldürülmesi TURN tahsisini ve Steam akış oturumunu koparır. Cursor'ın §9 hükmü kesin olarak doğrulandı.
+2. **Cloudflare Containers (Sunucusuz ölçeklenebilir konteyner):** Sunucu yönetimi (SSH/OS bakımı) olmayan, kullanılmadığında uyuyan bir sunucusuz konteyner modelidir (Workers Paid $5/ay tabanı + saniye başı kullanım, 1 TB ücretsiz çıkış). Teknik olarak `NSteamLink` → WebRTC köprüsü çalıştırabilir; ancak pratikte bulut üzerinde konteyner/mikro-VM kiralama olduğu ve kullanıcının *"VPS yok"* kararının ruhuna çok yaklaştığı için (ayrıca giden ham UDP desteği kısıtlı olabildiğinden) **önerilmiyor / elendi**.
+
+---
+
+### 12.4 Güncellenmiş Karşılaştırma Tablosu (Tüm Uygulanabilir Adaylar)
+
+| Yöntem | VPS yok? | PC'de yalnız Steam? | Ek ev cihazı yok? | Masaüstü Chrome | Tesla Chromium 148 | Aylık Maliyet | Efor **[Tahmin]** | En Büyük Engel |
+|---|---|---|---|---|---|---|---|---|
+| **§6 (Cursor):** WASM + Chrome IWA + Direct Sockets | ✅ | ✅ | ✅ | ✅ (bayrak gerekir) | ❌ Çalışmaz | 0 TL | 4–8 hafta | Tesla'da IWA kurulamaz |
+| **§8 (Cursor):** GeForce NOW / GAME+ | ✅ | ✅ | ✅ | ✅ | ⚠️ Resmi değil, çalışan raporlar var | ~549–599 TL/ay | 0 gün | Kendi RTX 5070 PC'n kullanılmaz; tüm oyunlar yok |
+| **§12.1 (Yöntem 10):** Hostinger WASM + Serverless WS↔TURN-over-TLS UDP | ✅ (SaaS edge) | ✅ | ✅ | ✅ (normal sekme) | ✅ (normal sekme) | 0 TL (≤20 GB) / ~$5+/ay | 4–8 hafta | TCP-over-TCP jitter; Workers Free CPU (10 ms) yetmez; Deno AUP yasağı |
+| **§12.2 (Yöntem 11):** Cepteki Android Telefon + Hostinger `signal.php` + WebRTC | ✅ | ✅ | ✅ (mevcut telefon) | ✅ | ✅ | 0 TL (CF TURN 1 TB ücretsiz) | 2–4 hafta | Android telefon şart (iPhone'da olmaz) |
+
+---
+
+### 12.5 Kod Yazmadan Önce 2 Günlük Somut Doğrulama Deneyi (Önerilen İlk Adım)
+
+Hangi yol seçilirse seçilsin, 4–8 haftalık büyük işe girmeden önce **1–2 günde** en kritik 3 bilinmeyen test edilebilir:
+
+1. **Deney A (Yöntem 10 ağ kanıtı — ~4 saat):** Küçük bir Cloudflare Worker (veya önce yerel Node/Deno betiği) üzerinden Metered Open Relay (`turns:...:443`) sunucusuna RFC 8656 `Allocate (UDP)` + `CreatePermission` + `ChannelBind` yapıp açık bir STUN sunucusundan ham UDP yankı (`Binding Response`) geri almak. Bu geçerse *"sunucusuz edge'den gerçek ham UDP konuşma"* kanıtlanmış olur.
+2. **Deney B (Steam Bulut Eşleştirme kanıtı — ~4 saat):** Tarayıcıdan `ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=websockets` (Hostinger 15 satırlık PHP proxy ile) üzerinden `wss://<cm>/remoteplay/` bağlantısı açıp evdeki `steam.exe` ile 4 haneli PIN eşleştirmesini (video olmadan) tamamlamak.
+3. **Deney C (Tesla Chromium 148 yetenek kanıtı — ~2 saat):** Hostinger'a konulacak tek dosyalık statik HTML test sayfasıyla Tesla tarayıcısında aynı anda **(i)** WebCodecs `VideoDecoder` (H.264 `avc1.42E01E` donanım çözme), **(ii)** uzun süreli `WebSocket` kararlılığı ve **(iii)** PS5 Bluetooth kolu `Gamepad API` tuş/eksen eşlemesini ölçmek.
+
