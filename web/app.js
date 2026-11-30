@@ -248,6 +248,7 @@ function openPinModal({ message, pin } = {}) {
     setTimeout(() => pinInput.focus(), 50);
   }
 
+  streamView.classList.remove('active');
   pinModal.classList.add('open');
 }
 
@@ -361,7 +362,7 @@ function attachIncomingTrack(ev) {
   if (remoteVideo.srcObject !== remoteStream) {
     remoteVideo.srcObject = remoteStream;
   }
-  if (ev.track && ev.track.kind === 'video') {
+  if (ev.track && ev.track.kind === 'video' && !pinModal.classList.contains('open')) {
     streamView.classList.add('active');
   }
   attemptVideoPlayback();

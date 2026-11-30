@@ -305,7 +305,7 @@ html, body {
   background: rgba(5, 9, 14, 0.82);
   display: none;
   place-items: center;
-  z-index: 20;
+  z-index: 50;
 }
 .modal-backdrop.open { display: grid; }
 
