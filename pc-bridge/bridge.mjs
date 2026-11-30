@@ -23,6 +23,13 @@ import { discoverLocalSteam } from './steam/discovery.mjs';
 import { DEFAULT_AUTH_PATH, getHostAuth, pairDevice, removeHostAuth } from './steam/auth.mjs';
 import { ERemoteDeviceStreamingResult } from './steam/proto.mjs';
 import { startSteamSession } from './steam/session.mjs';
+import { createStreamLease } from './stream-lease.mjs';
+import { createDeviceLock, sanitizeDeviceKey } from './device-lock.mjs';
+import { createLogger } from './logger.mjs';
+import { listenStatus } from './status-server.mjs';
+import { startNatServices } from './nat/index.mjs';
+import { nextBitrateKbps, viewportToStreamSize } from '../web/stream-prefs.js';
+import { discoverInstalledGames } from './steam/library.mjs';
 
 export const DEFAULT_SERVER_URL = 'https://breezy-dodgerblue-rabbit-18.hostingersite.com';
 export const DEFAULT_ICE_SERVERS = [
@@ -87,48 +94,15 @@ export function dispatchInputMessage(msg, steamSession) {
     return steamSession.sendGamepadState({
       buttons: msg.buttons ?? msg.b ?? [],
       axes: msg.axes ?? msg.a ?? [],
+      kind: msg.kind || msg.k,
+      gyro: msg.gyro || null,
+      accel: msg.accel || null,
+      touch: msg.touch || null,
     });
   }
 
-  if (type === 'key') {
-    if (msg.action === 'down') {
-      return steamSession.sendKeyDown(msg.code ?? msg.scancode, msg.modifiers ?? 0, msg.keycode ?? 0);
-    }
-    if (msg.action === 'up') {
-      return steamSession.sendKeyUp(msg.code ?? msg.scancode, msg.modifiers ?? 0, msg.keycode ?? 0);
-    }
+  if (type === 'key' || type === 'mouse' || msg.t === 'kd' || msg.t === 'ku' || msg.t === 'mm' || msg.t === 'md' || msg.t === 'mu') {
     return false;
-  }
-  if (msg.t === 'kd') {
-    return steamSession.sendKeyDown(msg.code ?? msg.scancode, msg.modifiers ?? 0, msg.keycode ?? 0);
-  }
-  if (msg.t === 'ku') {
-    return steamSession.sendKeyUp(msg.code ?? msg.scancode, msg.modifiers ?? 0, msg.keycode ?? 0);
-  }
-
-  if (type === 'mouse') {
-    if (msg.action === 'move') {
-      return steamSession.sendMouseMotion({ x: msg.x, y: msg.y, dx: msg.dx, dy: msg.dy });
-    }
-    if (msg.action === 'down') {
-      return steamSession.sendMouseDown(msg.button ?? 0);
-    }
-    if (msg.action === 'up') {
-      return steamSession.sendMouseUp(msg.button ?? 0);
-    }
-    if (msg.action === 'wheel') {
-      return steamSession.sendMouseWheel(msg.dy ?? msg.deltaY ?? 0);
-    }
-    return false;
-  }
-  if (msg.t === 'mm') {
-    return steamSession.sendMouseMotion({ x: msg.x, y: msg.y, dx: msg.dx, dy: msg.dy });
-  }
-  if (msg.t === 'md') {
-    return steamSession.sendMouseDown(msg.btn ?? msg.button ?? 0);
-  }
-  if (msg.t === 'mu') {
-    return steamSession.sendMouseUp(msg.btn ?? msg.button ?? 0);
   }
 
   return false;
@@ -156,6 +130,9 @@ export function createBridgeSession(options = {}) {
     authFilePath = DEFAULT_AUTH_PATH,
     mode = 'stream',
     quality = 'balanced',
+    viewport = null,
+    gameId = null,
+    acceptInput = null,
     iceServers = DEFAULT_ICE_SERVERS,
     discoverHost = () => discoverLocalSteam({ timeoutMs: 1500 }),
     pairDeviceFn = pairDevice,
@@ -163,7 +140,11 @@ export function createBridgeSession(options = {}) {
     onClosed,
   } = options;
 
-  const qualityCfg = resolveQualityPreset(quality);
+  const preset = resolveQualityPreset(quality);
+  const fitted = viewport?.w && viewport?.h ? viewportToStreamSize(viewport.w, viewport.h) : null;
+  const qualityCfg = fitted
+    ? { ...preset, width: fitted.width, height: fitted.height }
+    : preset;
   const pc = createRtcPeerConnection({ iceServers });
   const videoTrack = new MediaStreamTrack({ kind: 'video' });
   const audioTrack = new MediaStreamTrack({ kind: 'audio' });
@@ -358,6 +339,8 @@ export function createBridgeSession(options = {}) {
         height: qualityCfg.height,
         framerate: qualityCfg.framerate,
         maxBitrateKbps: qualityCfg.maxBitrateKbps,
+        gameId: gameId || undefined,
+        streamDesktop: !gameId,
         onProgress: (ev) => {
           console.log(`[steam] durum=${ev.state}${ev.result !== undefined ? ` result=${ev.result}` : ''}${ev.port ? ` port=${ev.port}` : ''}`);
         },
@@ -507,6 +490,29 @@ export function createBridgeSession(options = {}) {
       return;
     }
 
+    if (msg.type === 'display' && steamSession) {
+      const size = viewportToStreamSize(msg.w ?? msg.width, msg.h ?? msg.height);
+      steamSession.applyDisplay({ width: size.width, height: size.height });
+      return;
+    }
+
+    if (msg.type === 'net' && steamSession) {
+      const next = nextBitrateKbps({
+        current: steamSession.maxBitrateKbps,
+        lossPct: msg.lossPct,
+        rttMs: msg.rttMs,
+        max: qualityCfg.maxBitrateKbps,
+      });
+      if (next !== steamSession.maxBitrateKbps) steamSession.setTargetBitrate(next);
+      return;
+    }
+
+    if (msg.type === 'keyframe') {
+      steamSession?.requestKeyframe();
+      return;
+    }
+
+    if (acceptInput && !acceptInput()) return;
     dispatchInputMessage(msg, steamSession);
   };
 
@@ -578,7 +584,7 @@ export function createBridgeSession(options = {}) {
       cleanup(`webrtc_${state}`);
     } else if (state === 'disconnected') {
       if (!disconnectTimer) {
-        disconnectTimer = setTimeout(() => cleanup('webrtc_disconnected_timeout'), 3000);
+        disconnectTimer = setTimeout(() => cleanup('webrtc_disconnected_timeout'), 12000);
         if (typeof disconnectTimer.unref === 'function') disconnectTimer.unref();
       }
     }
@@ -586,8 +592,19 @@ export function createBridgeSession(options = {}) {
 
   pc.iceConnectionStateChange.subscribe((state) => {
     console.log(`[webrtc] ICE durumu: ${state}`);
-    if (state === 'failed' || state === 'closed') {
-      cleanup(`ice_${state}`);
+    if (state === 'connected' || state === 'completed') {
+      steamSession?.requestKeyframe();
+      if (disconnectTimer) {
+        clearTimeout(disconnectTimer);
+        disconnectTimer = null;
+      }
+    } else if (state === 'failed') {
+      if (!disconnectTimer) {
+        disconnectTimer = setTimeout(() => cleanup('ice_failed'), 15000);
+        if (typeof disconnectTimer.unref === 'function') disconnectTimer.unref();
+      }
+    } else if (state === 'closed') {
+      cleanup('ice_closed');
     }
   });
 
@@ -692,9 +709,16 @@ export function resolveUserKey(argv = process.argv.slice(2), keyFilePath) {
   return generated;
 }
 
-async function sendHeartbeat({ serverUrl, userKey, hostId, hostName }) {
+let cachedGames = [];
+let gamesReadAt = 0;
+
+async function sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice = null }) {
   const host = await discoverLocalSteam({ timeoutMs: 1200 }).catch(() => null);
   const steamFound = Boolean(host);
+  if (Date.now() - gamesReadAt > 60_000) {
+    try { cachedGames = discoverInstalledGames(); } catch { cachedGames = []; }
+    gamesReadAt = Date.now();
+  }
   try {
     await fetch(`${serverUrl}/api/host/heartbeat`, {
       method: 'POST',
@@ -704,6 +728,8 @@ async function sendHeartbeat({ serverUrl, userKey, hostId, hostName }) {
         hostId,
         name: host?.hostname || hostName,
         steamFound,
+        games: cachedGames,
+        ice,
       }),
     });
   } catch (e) {
@@ -753,13 +779,43 @@ async function listenSse(url, onEvent, signal) {
 }
 
 let activeBridgeSession = null;
+const streamLease = createStreamLease();
+let bridgeIceServers = DEFAULT_ICE_SERVERS;
+let publishedIce = null;
+let natHandle = null;
+let approvalPin = null;
+let bridgeLogger = null;
+let lastSteamHost = null;
+const deviceLock = createDeviceLock({
+  filePath: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.approved-devices.json'),
+});
+
+async function postRoomSignal(serverUrl, roomId, type, payload) {
+  await fetch(`${serverUrl}/api/room/signal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roomId, from: 'host', type, payload }),
+  }).catch(() => {});
+}
 
 export async function handleSession(roomId, sessionOpts = {}) {
-  const { serverUrl = DEFAULT_SERVER_URL, authFilePath = DEFAULT_AUTH_PATH, mode = 'stream', quality = 'balanced' } = sessionOpts;
+  const {
+    serverUrl = DEFAULT_SERVER_URL,
+    authFilePath = DEFAULT_AUTH_PATH,
+    mode = 'stream',
+    quality = 'balanced',
+    deviceKey: rawDeviceKey = null,
+    gameId = null,
+    viewport = null,
+  } = sessionOpts;
+  const deviceKey = sanitizeDeviceKey(rawDeviceKey);
   console.log(`[session] Yeni tarayıcı oturumu: ${roomId} (mode=${mode}, quality=${quality})`);
 
-  if (activeBridgeSession) {
-    activeBridgeSession.cleanup('superseded_by_new_session');
+  const claim = mode === 'stream'
+    ? streamLease.claim({ deviceKey: deviceKey || roomId, roomId, mode })
+    : null;
+  if (mode !== 'stream' && activeBridgeSession) {
+    activeBridgeSession.cleanup('superseded_by_pair');
     activeBridgeSession = null;
   }
 
@@ -768,14 +824,34 @@ export async function handleSession(roomId, sessionOpts = {}) {
     authFilePath,
     mode,
     quality,
-    onClosed: () => {
+    gameId,
+    viewport,
+    iceServers: bridgeIceServers,
+    acceptInput: () => !claim || streamLease.isCurrent(claim.generation),
+    onClosed: (reason) => {
       abort.abort();
-      if (activeBridgeSession === bridge) {
-        activeBridgeSession = null;
-      }
+      if (claim) streamLease.release(claim.generation);
+      if (activeBridgeSession === bridge) activeBridgeSession = null;
+      bridgeLogger?.info(`Oturum kapandı ${roomId}: ${reason || ''}`);
     },
   });
   activeBridgeSession = bridge;
+  if (claim) {
+    claim.record.onSupersede = (reason) => {
+      void postRoomSignal(serverUrl, roomId, 'stream_moved', { reason });
+      bridgeLogger?.info(`Yayın devredildi (${reason}) oda ${roomId}`);
+      bridge.cleanup('stream_moved');
+    };
+  }
+
+  let approved = !deviceKey || deviceLock.isApproved(deviceKey);
+  if (deviceKey && !approved) {
+    approvalPin = deviceLock.begin(deviceKey);
+    const line = `[cihaz] Yeni tarayıcı. PC'de PIN: ${approvalPin} (anahtar ${deviceKey})`;
+    console.log(line);
+    bridgeLogger?.warn(line);
+    await postRoomSignal(serverUrl, roomId, 'device_required', { deviceKey });
+  }
 
   const pendingLocalIce = [];
   let answerSent = false;
@@ -797,84 +873,91 @@ export async function handleSession(roomId, sessionOpts = {}) {
     await sendLocalIce(candJson);
   });
 
-  // Close Hostinger signaling SSE once DataChannel opens (0 signaling load during play)
-  bridge.pc.onDataChannel.subscribe((ch) => {
-    const closeSignaling = () => {
-      console.log(`[webrtc] DataChannel açıldı: ${ch.label} — Hostinger sinyalleşme kapatılıyor`);
-      abort.abort();
-    };
-    if (ch.readyState === 'open') {
-      closeSignaling();
-    } else {
-      ch.stateChanged.subscribe((state) => {
-        if (state === 'open') closeSignaling();
-      });
-    }
-  });
-
   const pendingRemoteIce = [];
   let remoteDescSet = false;
-  try {
-    const res = await fetch(`${serverUrl}/api/room/events?roomId=${roomId}&role=host`, {
-      signal: abort.signal,
-      headers: { Accept: 'text/event-stream' },
-    });
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let idx;
-      while ((idx = buf.indexOf('\n\n')) >= 0) {
-        const block = buf.slice(0, idx);
-        buf = buf.slice(idx + 2);
-        let ev = 'message';
-        let data = '';
-        for (const line of block.split('\n')) {
-          if (line.startsWith('event:')) ev = line.slice(6).trim();
-          if (line.startsWith('data:')) data += line.slice(5).trim();
+  let stashedOffer = null;
+
+  const applyOffer = async (msg) => {
+    if (claim && !streamLease.isCurrent(claim.generation)) return;
+    console.log('[webrtc] Offer alındı, Answer hazırlanıyor...');
+    await bridge.pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp, msg.payload.type));
+    remoteDescSet = true;
+    while (pendingRemoteIce.length > 0) {
+      await bridge.pc.addIceCandidate(new RTCIceCandidate(pendingRemoteIce.shift())).catch(() => {});
+    }
+    const answer = await bridge.pc.createAnswer();
+    await bridge.pc.setLocalDescription(answer);
+    await postRoomSignal(serverUrl, roomId, 'answer', { type: answer.type, sdp: answer.sdp });
+    answerSent = true;
+    console.log('[webrtc] Answer gönderildi');
+    while (pendingLocalIce.length > 0) {
+      await sendLocalIce(pendingLocalIce.shift());
+    }
+  };
+
+  const onSignal = async (msg) => {
+    if (msg.type === 'device_pin') {
+      if (deviceKey && deviceLock.submit(deviceKey, msg.payload?.pin)) {
+        approved = true;
+        approvalPin = null;
+        console.log('[cihaz] Tarayıcı onaylandı');
+        await postRoomSignal(serverUrl, roomId, 'device_ok', {});
+        if (stashedOffer) {
+          const offer = stashedOffer;
+          stashedOffer = null;
+          await applyOffer(offer);
         }
-        if (ev !== 'signal' || !data) continue;
-        const msg = JSON.parse(data);
-        if (msg.type === 'offer' && msg.payload) {
-          console.log('[webrtc] Offer alındı, Answer hazırlanıyor...');
-          await bridge.pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp, msg.payload.type));
-          remoteDescSet = true;
-          while (pendingRemoteIce.length > 0) {
-            await bridge.pc.addIceCandidate(new RTCIceCandidate(pendingRemoteIce.shift())).catch(() => {});
+      } else {
+        await postRoomSignal(serverUrl, roomId, 'device_denied', {});
+      }
+      return;
+    }
+    if (msg.type === 'offer' && msg.payload) {
+      if (!approved) {
+        stashedOffer = msg;
+        return;
+      }
+      await applyOffer(msg);
+      return;
+    }
+    if (msg.type === 'ice' && msg.payload && msg.payload.candidate) {
+      if (!remoteDescSet) pendingRemoteIce.push(msg.payload);
+      else await bridge.pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
+    }
+  };
+
+  while (!abort.signal.aborted) {
+    try {
+      const res = await fetch(`${serverUrl}/api/room/events?roomId=${roomId}&role=host`, {
+        signal: abort.signal,
+        headers: { Accept: 'text/event-stream' },
+      });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (!abort.signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          let ev = 'message';
+          let data = '';
+          for (const line of block.split('\n')) {
+            if (line.startsWith('event:')) ev = line.slice(6).trim();
+            if (line.startsWith('data:')) data += line.slice(5).trim();
           }
-          const answer = await bridge.pc.createAnswer();
-          await bridge.pc.setLocalDescription(answer);
-          await fetch(`${serverUrl}/api/room/signal`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              roomId,
-              from: 'host',
-              type: 'answer',
-              payload: { type: answer.type, sdp: answer.sdp },
-            }),
-          });
-          answerSent = true;
-          console.log('[webrtc] Answer gönderildi!');
-          while (pendingLocalIce.length > 0) {
-            await sendLocalIce(pendingLocalIce.shift());
-          }
-        } else if (msg.type === 'ice' && msg.payload && msg.payload.candidate) {
-          if (!remoteDescSet) {
-            pendingRemoteIce.push(msg.payload);
-          } else {
-            await bridge.pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
-          }
+          if (ev !== 'signal' || !data) continue;
+          await onSignal(JSON.parse(data));
         }
       }
-    }
-  } catch (e) {
-    if (e.name !== 'AbortError') {
-      console.error('[room] hata:', e.message);
+    } catch (e) {
+      if (e.name === 'AbortError' || abort.signal.aborted) break;
+      bridgeLogger?.warn(`Oda SSE koptu, yeniden bağlanılıyor: ${e.message}`);
+      await new Promise((r) => setTimeout(r, 1000));
     }
   }
 }
@@ -886,18 +969,57 @@ async function main() {
   const hostName = os.hostname();
   const hostId = crypto.createHash('sha256').update(hostName).digest('hex').slice(0, 16);
 
-  console.log('SteamLink-Tesla Açık Kaynak PC Köprüsü v0.2');
+  bridgeLogger = createLogger(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'logs', 'bridge.log'));
+  console.log('SteamLink-Tesla PC Köprüsü v0.6');
   console.log(`PC: ${hostName} (${hostId}) | Sunucu: ${serverUrl}`);
   console.log(`Kullanıcı Kodu: ${userKey}`);
   console.log(`Tarayıcı / Tesla URL: ${serverUrl}/?u=${userKey}`);
+  bridgeLogger.info(`Köprü açıldı ${hostName} ${userKey}`);
 
-  const host = await sendHeartbeat({ serverUrl, userKey, hostId, hostName });
+  try {
+    natHandle = await startNatServices();
+    bridgeIceServers = natHandle.ice.bridgeIceServers?.length
+      ? natHandle.ice.bridgeIceServers
+      : DEFAULT_ICE_SERVERS;
+    publishedIce = { iceServers: natHandle.ice.iceServers, nat: natHandle.ice.nat };
+    const natLine = `TURN udp=${natHandle.turn.udpPort} tcp=${natHandle.turn.tcpPort} genel=${natHandle.publicIp || 'yok'} upnp=${natHandle.portMap.ok ? 'evet' : 'hayır'}`;
+    console.log(`[nat] ${natLine}`);
+    bridgeLogger.info(natLine);
+    for (const step of natHandle.ice.nat.manual || []) {
+      console.log(`[nat] ${step}`);
+      bridgeLogger.info(step);
+    }
+  } catch (err) {
+    console.error('[nat] TURN başlatılamadı:', err.message);
+    bridgeLogger.error(`TURN başlatılamadı: ${err.message}`);
+  }
+
+  try {
+    const status = await listenStatus(() => ({
+      steamFound: Boolean(lastSteamHost),
+      stream: streamLease.current()?.roomId || null,
+      turnUdp: natHandle?.turn?.udpPort ?? null,
+      turnTcp: natHandle?.turn?.tcpPort ?? null,
+      portMapOk: Boolean(natHandle?.portMap?.ok),
+      publicIp: natHandle?.publicIp || null,
+      approvalPin,
+      logs: bridgeLogger?.tail() || [],
+    }), Number(process.env.STEAMLINK_STATUS_PORT || 47989));
+    console.log(`Yerel durum: http://127.0.0.1:${status.port}/`);
+  } catch (err) {
+    console.error('[durum] sayfa açılamadı:', err.message);
+  }
+
+  const host = await sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice: publishedIce });
+  lastSteamHost = host;
   console.log(
     `Yerel Steam (UDP 27036): ${host ? `BULUNDU (${host.hostname || 'Steam'})` : 'Henüz yanıt yok (Steam açık mı?)'}`,
   );
 
   const hbTimer = setInterval(() => {
-    void sendHeartbeat({ serverUrl, userKey, hostId, hostName });
+    void sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice: publishedIce }).then((found) => {
+      lastSteamHost = found;
+    });
   }, 20_000);
   if (typeof hbTimer.unref === 'function') hbTimer.unref();
 
@@ -917,6 +1039,9 @@ async function main() {
           authFilePath,
           mode: data.mode || 'stream',
           quality: data.quality || 'balanced',
+          deviceKey: data.deviceKey || null,
+          gameId: data.gameId || null,
+          viewport: data.viewport || null,
         });
       }
     },

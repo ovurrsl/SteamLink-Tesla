@@ -31,6 +31,8 @@ import {
   CNegotiationSetConfigMsg,
   CRemoteHIDMsg,
   CServerHandshakeMsg,
+  CSetStreamingClientConfig,
+  CSetTargetBitrateMsg,
   CStartAudioDataMsg,
   CStartVideoDataMsg,
   CStopRequest,
@@ -67,6 +69,7 @@ import {
   symmetricEncrypt,
 } from './crypto.mjs';
 import { STEAM_DISCOVERY_PORT, generateClientId } from './discovery.mjs';
+import { packConsoleHidReport, profileForKind } from '../input/hid-reports.mjs';
 
 export const IHS_PACKET_HEADER_SIZE = 13;
 
@@ -816,6 +819,8 @@ export class SteamSession extends EventEmitter {
     this._hidDeviceId = 1;
     this._hidDeviceOpen = false;
     this._hidReportStarted = false;
+    this._controllerKind = 'xbox-360';
+    this._controllerProfile = profileForKind('xbox-360');
     this._hidReportLen = 56;
     this._lastGamepadBuf = packGamepadHidReport({});
 
@@ -888,6 +893,54 @@ export class SteamSession extends EventEmitter {
   /**
    * Request a fresh keyframe from the Steam host.
    */
+  setControllerProfile(kind) {
+    const profile = profileForKind(kind);
+    if (!profile || profile.kind === this._controllerKind) return false;
+    this._controllerKind = profile.kind;
+    this._controllerProfile = profile;
+    this._hidReportLen = profile.reportLength;
+    if (this.state === 'connected' && this.negotiatedConfig?.enable_remote_hid) {
+      this._announceVirtualGamepad();
+    }
+    return true;
+  }
+
+  setTargetBitrate(kbps) {
+    const bitrate = Math.max(500, Math.min(50000, Math.round(Number(kbps) || 0)));
+    if (!bitrate) return false;
+    this.maxBitrateKbps = bitrate;
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(
+      EStreamControlMessage.k_EStreamControlSetTargetBitrate,
+      CSetTargetBitrateMsg,
+      { bitrate },
+    );
+  }
+
+  applyDisplay({ width, height, bitrateKbps } = {}) {
+    if (width) this.width = Math.round(width);
+    if (height) this.height = Math.round(height);
+    if (bitrateKbps) this.maxBitrateKbps = Math.round(bitrateKbps);
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(
+      EStreamControlMessage.k_EStreamControlSetStreamingClientConfig,
+      CSetStreamingClientConfig,
+      {
+        config: {
+          desired_resolution_x: this.width,
+          desired_resolution_y: this.height,
+          desired_bitrate_kbps: this.maxBitrateKbps,
+          enable_video_streaming: true,
+          enable_audio_streaming: true,
+          enable_input_streaming: true,
+          enable_video_hevc: false,
+          enable_video_av1: false,
+          enable_video_pyrowave: false,
+        },
+      },
+    );
+  }
+
   requestKeyframe() {
     if (this.videoChannelId === null || this.state !== 'connected') return false;
     const body = Buffer.concat([
@@ -914,8 +967,12 @@ export class SteamSession extends EventEmitter {
    */
   sendGamepadState(gamepadState) {
     if (this.state !== 'connected') return false;
-    const reportBuf = packGamepadHidReport(gamepadState);
+    const kind = gamepadState?.kind;
+    if (kind) this.setControllerProfile(kind);
+    const sony = kind === 'dualsense' || kind === 'ds4';
+    const reportBuf = sony ? packConsoleHidReport(kind, gamepadState) : packGamepadHidReport(gamepadState);
     this._lastGamepadBuf = reportBuf;
+    const reportLen = sony ? reportBuf.length : Math.min(this._hidReportLen, reportBuf.length);
 
     if (this.negotiatedConfig?.enable_remote_hid && this._hidDeviceOpen) {
       const hidFromRemote = encodeMessage(CHIDMessageFromRemote, {
@@ -923,7 +980,7 @@ export class SteamSession extends EventEmitter {
           device_reports: [
             {
               device: this._hidDeviceId,
-              reports: [{ full_report: reportBuf.subarray(0, this._hidReportLen) }],
+              reports: [{ full_report: reportBuf.subarray(0, reportLen) }],
             },
           ],
         },
@@ -1747,17 +1804,17 @@ export class SteamSession extends EventEmitter {
           {
             location: 0, // k_EDeviceLocationLocal
             path: 'steamlink-tesla://gamepad/0',
-            vendor_id: 0x045e,
-            product_id: 0x028e,
-            serial_number: 'SLT0001',
+            vendor_id: this._controllerProfile.vendorId,
+            product_id: this._controllerProfile.productId,
+            serial_number: this._controllerProfile.serial,
             release_number: 0x0110,
-            manufacturer_string: 'Microsoft',
-            product_string: 'Xbox 360 Controller',
+            manufacturer_string: this._controllerProfile.manufacturer,
+            product_string: this._controllerProfile.product,
             usage_page: 1,
             usage: 5,
             interface_number: -1,
             ostype: 16, // Windows
-            is_generic_gamepad: true,
+            is_generic_gamepad: this._controllerProfile.generic,
             caps_bits: 0x8343ff,
           },
         ],
@@ -1789,23 +1846,22 @@ export class SteamSession extends EventEmitter {
       this._hidReportStarted = false;
       sendResponse(0);
     } else if (cmd.device_get_vendor_string) {
-      sendResponse(0, Buffer.from('Microsoft\0', 'utf8'));
+      sendResponse(0, Buffer.from(`${this._controllerProfile.manufacturer}\0`, 'utf8'));
     } else if (cmd.device_get_product_string) {
-      sendResponse(0, Buffer.from('Xbox 360 Controller\0', 'utf8'));
+      sendResponse(0, Buffer.from(`${this._controllerProfile.product}\0`, 'utf8'));
     } else if (cmd.device_get_serial_number_string) {
-      sendResponse(0, Buffer.from('SLT0001\0', 'utf8'));
+      sendResponse(0, Buffer.from(`${this._controllerProfile.serial}\0`, 'utf8'));
     } else if (cmd.device_get_feature_report) {
       const req = cmd.device_get_feature_report;
       const reportNum = req.report_number?.[0] ?? 0;
       const len = Math.min(21, Math.max(1, req.length ?? 21));
       const payload = Buffer.alloc(21);
       payload[0] = reportNum;
-      if (reportNum === 0x04) {
-        // DeviceFeatureReport: valid=1, xinput=1, controllerType=31(Xbox360), playerFlags=0x0f
-        payload[1] = 1; // valid
-        payload[2] = 1; // xinput
-        payload.writeInt32LE(31, 3); // k_ControllerTypeXBox360Controller
-        payload.writeUInt32LE(0x0f, 7); // playerFlags
+      if (reportNum === 0x04 && this._controllerProfile.xinput) {
+        payload[1] = 1;
+        payload[2] = 1;
+        payload.writeInt32LE(this._controllerProfile.controllerType || 31, 3);
+        payload.writeUInt32LE(0x0f, 7);
       } else if (reportNum === 0x02) {
         payload[1] = 4; // Wired power
       } else if (reportNum === 0x10) {
@@ -1813,8 +1869,9 @@ export class SteamSession extends EventEmitter {
       }
       sendResponse(0, payload.subarray(0, len));
     } else if (cmd.device_start_input_reports) {
-      const requested = cmd.device_start_input_reports.length ?? 56;
-      this._hidReportLen = requested > 0 ? Math.min(requested, 56) : 56;
+      const requested = cmd.device_start_input_reports.length ?? this._controllerProfile.reportLength;
+      const cap = this._controllerProfile.reportLength || 56;
+      this._hidReportLen = requested > 0 ? Math.min(requested, cap) : cap;
       this._hidReportStarted = true;
       sendResponse(0);
       this._sendHidFullReport();

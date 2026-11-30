@@ -294,7 +294,7 @@ test('server RAM anti-bloat caps & child process PORT=0 startup', async () => {
     assert.equal(replayed.length, 2);
     assert.deepEqual(
       replayed.map((e) => e.data.payload.seq),
-      [3, 4].map((x) => x - 2), // oldest 2 kept: 1, 2
+      [3, 4],
     );
   } finally {
     await roomClientSse?.close();

@@ -4,7 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Steam Link</title>
-  <link rel="stylesheet" href="./style.css?v=0.5.0" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#142233" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css?v=0.6.0" />
 </head>
 <body>
   <div class="app">
@@ -80,13 +85,14 @@
       </div>
 
       <div class="status-line" id="statusLine" role="status" aria-live="polite"></div>
+      <div class="game-shelf" id="gameShelf" aria-label="Oyunlar"></div>
     </main>
 
     <footer class="hintbar">
-      <div class="hint"><span class="badge a">A</span> Oynamaya Başla / Seç</div>
-      <div class="hint"><span class="badge x">X</span> Ayarlar</div>
-      <div class="hint"><span class="badge y">Y</span> Bilgisayarları Yenile</div>
-      <div class="hint"><span class="badge b">B</span> Geri / Kapat</div>
+      <div class="hint"><span class="badge a">A</span> <span class="hint-label">Seç</span></div>
+      <div class="hint"><span class="badge x">X</span> <span class="hint-label">Ayarlar</span></div>
+      <div class="hint"><span class="badge y">Y</span> <span class="hint-label">Yenile</span></div>
+      <div class="hint"><span class="badge b">B</span> <span class="hint-label">Geri</span></div>
     </footer>
   </div>
 
@@ -281,7 +287,7 @@
               <div class="tab-panel-body">
                 <div class="panel-heading">
                   <h2>Ses</h2>
-                  <p>Ayrılmış sıfır tamponlu Opus ses çıkışını ve gecikme hedefini yapılandırın.</p>
+                  <p>Ses, ilk dokunuştan sonra açılır. Araç hareket halindeyken Tesla görüntüyü durdurabilir; ses sürebilir. Mikrofon istenmez.</p>
                 </div>
 
                 <div class="settings-card">
@@ -320,18 +326,10 @@
               <div class="tab-panel-body">
                 <div class="panel-heading">
                   <h2>Kontrolcü</h2>
-                  <p>Oyun kolu, dokunmatik sanal kontrolcü ve klavye/fare davranışını düzenleyin.</p>
+                  <p>Oyun kolu ve dokunmatik sanal kontrolcü. Klavye ve fare bu sürümde yok.</p>
                 </div>
 
                 <div class="settings-card">
-                  <div class="setting-row">
-                    <label class="setting-label" for="chkKbMouse">
-                      <span>Klavye ve Fare Girişi</span>
-                      <small>Yayın sırasında klavye/fare olaylarını PC'ye ilet</small>
-                    </label>
-                    <input type="checkbox" id="chkKbMouse" switch checked />
-                  </div>
-
                   <div class="setting-row setting-row-range">
                     <div class="setting-range-head">
                       <label class="setting-label" for="rngDeadzone">
@@ -389,6 +387,8 @@
                   <div class="net-test-actions">
                     <button class="btn-play btn-net-test" id="btnNetworkTest" type="button">Ağ Testini Başlat</button>
                   </div>
+                  <div class="net-results" id="natBox">Köprü ICE bilgisini gönderince yönlendirme notu burada görünür.</div>
+                  <div class="net-results" id="iceDiagBody">Seçilen ICE çifti yayın sırasında görünür.</div>
                   <div class="net-results" id="networkTestResult" aria-live="polite">
                     <div class="net-placeholder">Sonuçları görmek için ağ testini başlatın.</div>
                   </div>
@@ -419,6 +419,10 @@
       <div class="audio-overlay-sub">Tarayıcı otomatik sesi engelledi. Devam etmek için dokunun.</div>
     </div>
 
+    <div class="moved-overlay" id="movedOverlay" hidden>
+      <h2>Yayın taşındı</h2>
+      <p id="movedText">Yayın başka bir cihaza taşındı.</p>
+    </div>
     <div class="stream-hud">
       <span class="stream-stats" id="streamStats">ICE: bekleniyor | RTT: -- | -- | Ses: --</span>
       <button class="btn-hud-icon" id="btnTouchToggle" type="button" title="Dokunmatik Kontrolcüyü Aç / Kapat" aria-label="Dokunmatik Kontrolcüyü Aç / Kapat" aria-pressed="false">🎮</button>
@@ -481,6 +485,11 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=0.5.0"></script>
+  <script type="module" src="./app.js?v=0.6.0"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  </script>
 </body>
 </html>
