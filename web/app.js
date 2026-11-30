@@ -3,6 +3,8 @@
 // - Gamepad API (60 Hz) + isteğe bağlı Klavye/Fare DataChannel üzerinden doğrudan PC'ye akar.
 
 const hostShelf = document.getElementById('hostShelf');
+const userKeyForm = document.getElementById('userKeyForm');
+const userKeyInput = document.getElementById('userKeyInput');
 const btnPlay = document.getElementById('btnPlay');
 const btnPin = document.getElementById('btnPin');
 const btnRefresh = document.getElementById('btnRefresh');
@@ -35,7 +37,10 @@ const streamStats = document.getElementById('streamStats');
 const INPUT_INTERVAL_MS = 1000 / 60;
 const STATS_INTERVAL_MS = 1000;
 const MOUSE_MOVE_INTERVAL_MS = 8;
+const USER_KEY_RE = /^[a-zA-Z0-9_-]{3,48}$/;
+const USER_KEY_STORAGE_KEY = 'sl_user_key';
 
+let userKey = '';
 let hosts = [];
 let selectedHostId = null;
 let pc = null;
@@ -49,6 +54,47 @@ let lastFramesDecoded = null;
 let lastFramesTs = null;
 let lastMouseMoveAt = 0;
 let prevMenuButtons = [];
+
+function sanitizeUserKey(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  return USER_KEY_RE.test(trimmed) ? trimmed : '';
+}
+
+function persistUserKey(key) {
+  try {
+    if (key) localStorage.setItem(USER_KEY_STORAGE_KEY, key);
+    else localStorage.removeItem(USER_KEY_STORAGE_KEY);
+  } catch {}
+}
+
+function updateUrlUserKey(key) {
+  try {
+    const url = new URL(window.location.href);
+    if (key) url.searchParams.set('u', key);
+    else url.searchParams.delete('u');
+    history.replaceState(null, '', url.toString());
+  } catch {}
+}
+
+function initUserKey() {
+  const params = new URLSearchParams(window.location.search);
+  const urlKey = sanitizeUserKey(params.get('u'));
+  let storedKey = '';
+  try {
+    storedKey = sanitizeUserKey(localStorage.getItem(USER_KEY_STORAGE_KEY));
+  } catch {}
+
+  userKey = urlKey || storedKey;
+  if (userKey) {
+    persistUserKey(userKey);
+    if (userKeyInput) userKeyInput.value = userKey;
+    if (!urlKey) updateUrlUserKey(userKey);
+  } else {
+    if (userKeyInput) userKeyInput.value = '';
+    if (params.has('u')) updateUrlUserKey('');
+  }
+}
 
 function loadSettings() {
   try {
@@ -117,9 +163,26 @@ function sendInput(obj) {
 }
 
 async function refreshHosts() {
+  if (!userKey) {
+    hosts = [];
+    selectedHostId = null;
+    btnPlay.disabled = true;
+    btnPin.disabled = true;
+    pillNet.textContent = 'Ağ: Kod Gerekli';
+    pillNet.classList.remove('ok');
+    hostShelf.innerHTML = `
+      <div class="host-card prompt-card">
+        <div class="host-icon">🔑</div>
+        <div class="host-name">Kullanıcı Kodu Gerekli</div>
+        <div class="host-meta">PC köprüsündeki kodu üstte girin veya ?u=KOD linkiyle açın</div>
+      </div>`;
+    setStatus('Devam etmek için PC köprüsündeki Kullanıcı Kodunu üstte girin.');
+    return;
+  }
+
   setStatus('Bilgisayarlar aranıyor...');
   try {
-    const r = await fetch('/api/hosts', { cache: 'no-store' });
+    const r = await fetch(`/api/hosts?u=${encodeURIComponent(userKey)}`, { cache: 'no-store' });
     const data = await r.json();
     hosts = data.hosts || [];
     renderHosts();
@@ -282,6 +345,12 @@ async function unmuteFromUserGesture() {
 }
 
 function attachIncomingTrack(ev) {
+  try {
+    if (ev.receiver) {
+      if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0;
+      if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 0;
+    }
+  } catch {}
   if (!remoteStream) remoteStream = new MediaStream();
   const tracks = ev.streams && ev.streams[0] ? ev.streams[0].getTracks() : [ev.track];
   for (const track of tracks) {
@@ -344,6 +413,11 @@ async function startStatsLoop() {
 }
 
 async function startWebRtcSession(mode = 'stream') {
+  if (!userKey) {
+    setStatus('Önce geçerli bir Kullanıcı Kodu girin.');
+    userKeyInput?.focus();
+    return;
+  }
   if (!selectedHostId) {
     setStatus('Önce bir bilgisayar seçin.');
     return;
@@ -356,7 +430,11 @@ async function startWebRtcSession(mode = 'stream') {
 
   remoteStream = new MediaStream();
   pc = new RTCPeerConnection({
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+    ],
   });
 
   pc.addTransceiver('video', { direction: 'recvonly' });
@@ -439,7 +517,13 @@ async function startWebRtcSession(mode = 'stream') {
   await fetch('/api/session/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ hostId: selectedHostId, roomId, mode, quality: selQuality.value }),
+    body: JSON.stringify({
+      userKey,
+      hostId: selectedHostId,
+      roomId,
+      mode,
+      quality: selQuality.value,
+    }),
   });
 
   if (mode === 'pair') return;
@@ -671,6 +755,34 @@ btnMute.addEventListener('click', () => {
 });
 btnDisconnect.addEventListener('click', cleanupConnection);
 
+userKeyForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const raw = userKeyInput?.value ?? '';
+  if (!raw.trim()) {
+    userKey = '';
+    hosts = [];
+    selectedHostId = null;
+    persistUserKey('');
+    updateUrlUserKey('');
+    refreshHosts();
+    return;
+  }
+  const valid = sanitizeUserKey(raw);
+  if (!valid) {
+    setStatus('Geçersiz Kullanıcı Kodu (3-48 karakter: harf, rakam, - veya _)');
+    userKeyInput?.focus();
+    return;
+  }
+  userKey = valid;
+  if (userKeyInput) userKeyInput.value = userKey;
+  selectedHostId = null;
+  hosts = [];
+  persistUserKey(userKey);
+  updateUrlUserKey(userKey);
+  refreshHosts();
+});
+
+initUserKey();
 loadSettings();
 updateMuteUi();
 refreshHosts();

@@ -13,6 +13,19 @@
         <div class="brand-dot">S</div>
         <span>STEAM LINK</span>
       </div>
+      <form class="user-key-bar" id="userKeyForm" autocomplete="off">
+        <label class="user-key-label" for="userKeyInput">Kullanıcı Kodu</label>
+        <input
+          class="user-key-input"
+          id="userKeyInput"
+          type="text"
+          maxlength="48"
+          placeholder="ör. ali-pc"
+          aria-label="Kullanıcı Kodu"
+          spellcheck="false"
+        />
+        <button class="user-key-btn" id="btnConnectUser" type="submit">Bağlan</button>
+      </form>
       <div class="status-pills">
         <div class="pill" id="pillNet">Ağ: Hazır</div>
         <div class="pill" id="pillPad">Kol: Bekleniyor</div>
@@ -31,7 +44,7 @@
 
       <div class="actions">
         <button class="btn-play" id="btnPlay" disabled>Oynamaya Başla</button>
-        <button class="btn-secondary" id="btnPin">PIN ile Eşleştir</button>
+        <button class="btn-secondary" id="btnPin" disabled>PIN ile Eşleştir</button>
         <button class="btn-secondary" id="btnRefresh">Yenile</button>
       </div>
 

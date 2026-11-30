@@ -3,6 +3,7 @@
 //   npm install
 //   node bridge.mjs --server https://your-hostinger-domain.com
 
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -24,7 +25,17 @@ import { ERemoteDeviceStreamingResult } from './steam/proto.mjs';
 import { startSteamSession } from './steam/session.mjs';
 
 export const DEFAULT_SERVER_URL = 'https://breezy-dodgerblue-rabbit-18.hostingersite.com';
-export const DEFAULT_ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
+export const DEFAULT_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
+export const DEFAULT_USER_KEY_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '.user-key',
+);
+export const USER_KEY_REGEX = /^[a-zA-Z0-9_-]{3,48}$/;
+const USER_KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export const QUALITY_PRESETS = {
   fast: { width: 1280, height: 720, framerate: 60, maxBitrateKbps: 15000 },
@@ -490,15 +501,80 @@ export function createBridgeSession(options = {}) {
   };
 }
 
-function parseArgs(argv) {
-  const idx = argv.indexOf('--server');
-  const serverUrl = (idx >= 0 ? argv[idx + 1] : process.env.STEAMLINK_SERVER || DEFAULT_SERVER_URL).replace(/\/$/, '');
-  const authIdx = argv.indexOf('--auth-file');
-  const authFilePath = authIdx >= 0 ? path.resolve(argv[authIdx + 1]) : DEFAULT_AUTH_PATH;
-  return { serverUrl, authFilePath };
+export function sanitizeUserKey(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return USER_KEY_REGEX.test(trimmed) ? trimmed : null;
 }
 
-async function sendHeartbeat({ serverUrl, hostId, hostName }) {
+export function generateUserKey() {
+  const bytes = crypto.randomBytes(6);
+  let code = 'SL-';
+  for (let i = 0; i < 6; i++) {
+    code += USER_KEY_ALPHABET[bytes[i] % USER_KEY_ALPHABET.length];
+  }
+  return code;
+}
+
+export function parseArgs(argv = process.argv.slice(2)) {
+  const args = Array.isArray(argv) ? argv : [];
+  let rawServer = process.env.STEAMLINK_SERVER || DEFAULT_SERVER_URL;
+  let rawAuthFile = null;
+  let rawUser = process.env.STEAMLINK_USER || null;
+  let rawUserKeyFile = null;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--server' && i + 1 < args.length) {
+      rawServer = args[++i];
+    } else if (arg.startsWith('--server=')) {
+      rawServer = arg.slice('--server='.length);
+    } else if (arg === '--auth-file' && i + 1 < args.length) {
+      rawAuthFile = args[++i];
+    } else if (arg.startsWith('--auth-file=')) {
+      rawAuthFile = arg.slice('--auth-file='.length);
+    } else if ((arg === '--user' || arg === '-u') && i + 1 < args.length) {
+      rawUser = args[++i];
+    } else if (arg.startsWith('--user=')) {
+      rawUser = arg.slice('--user='.length);
+    } else if (arg.startsWith('-u=')) {
+      rawUser = arg.slice('-u='.length);
+    } else if (arg === '--user-key-file' && i + 1 < args.length) {
+      rawUserKeyFile = args[++i];
+    } else if (arg.startsWith('--user-key-file=')) {
+      rawUserKeyFile = arg.slice('--user-key-file='.length);
+    }
+  }
+
+  const serverUrl = String(rawServer || DEFAULT_SERVER_URL).replace(/\/$/, '');
+  const authFilePath = rawAuthFile ? path.resolve(rawAuthFile) : DEFAULT_AUTH_PATH;
+  const userKeyFilePath = rawUserKeyFile ? path.resolve(rawUserKeyFile) : DEFAULT_USER_KEY_PATH;
+  const userKey = sanitizeUserKey(rawUser);
+
+  return { serverUrl, authFilePath, userKeyFilePath, userKey };
+}
+
+export function resolveUserKey(argv = process.argv.slice(2), keyFilePath) {
+  const parsed = parseArgs(argv);
+  if (parsed.userKey) {
+    return parsed.userKey;
+  }
+
+  const resolvedFile = keyFilePath ? path.resolve(keyFilePath) : parsed.userKeyFilePath;
+  try {
+    const existing = sanitizeUserKey(fs.readFileSync(resolvedFile, 'utf8'));
+    if (existing) return existing;
+  } catch (err) {
+    if (err?.code !== 'ENOENT') throw err;
+  }
+
+  const generated = generateUserKey();
+  fs.mkdirSync(path.dirname(resolvedFile), { recursive: true });
+  fs.writeFileSync(resolvedFile, `${generated}\n`, { encoding: 'utf8', mode: 0o600 });
+  return generated;
+}
+
+async function sendHeartbeat({ serverUrl, userKey, hostId, hostName }) {
   const host = await discoverLocalSteam({ timeoutMs: 1200 }).catch(() => null);
   const steamFound = Boolean(host);
   try {
@@ -506,6 +582,7 @@ async function sendHeartbeat({ serverUrl, hostId, hostName }) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        userKey,
         hostId,
         name: host?.hostname || hostName,
         steamFound,
@@ -685,20 +762,24 @@ export async function handleSession(roomId, sessionOpts = {}) {
 }
 
 async function main() {
-  const { serverUrl, authFilePath } = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const { serverUrl, authFilePath, userKeyFilePath } = parseArgs(argv);
+  const userKey = resolveUserKey(argv, userKeyFilePath);
   const hostName = os.hostname();
   const hostId = crypto.createHash('sha256').update(hostName).digest('hex').slice(0, 16);
 
   console.log('SteamLink-Tesla Açık Kaynak PC Köprüsü v0.2');
   console.log(`PC: ${hostName} (${hostId}) | Sunucu: ${serverUrl}`);
+  console.log(`Kullanıcı Kodu: ${userKey}`);
+  console.log(`Tarayıcı / Tesla URL: ${serverUrl}/?u=${userKey}`);
 
-  const host = await sendHeartbeat({ serverUrl, hostId, hostName });
+  const host = await sendHeartbeat({ serverUrl, userKey, hostId, hostName });
   console.log(
     `Yerel Steam (UDP 27036): ${host ? `BULUNDU (${host.hostname || 'Steam'})` : 'Henüz yanıt yok (Steam açık mı?)'}`,
   );
 
   const hbTimer = setInterval(() => {
-    void sendHeartbeat({ serverUrl, hostId, hostName });
+    void sendHeartbeat({ serverUrl, userKey, hostId, hostName });
   }, 20_000);
   if (typeof hbTimer.unref === 'function') hbTimer.unref();
 
@@ -710,7 +791,7 @@ async function main() {
   });
 
   await listenSse(
-    `${serverUrl}/api/host/events?hostId=${hostId}`,
+    `${serverUrl}/api/host/events?u=${encodeURIComponent(userKey)}&hostId=${hostId}`,
     (ev, data) => {
       if (ev === 'session_start' && data?.roomId) {
         void handleSession(data.roomId, {

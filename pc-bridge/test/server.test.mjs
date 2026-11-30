@@ -1,0 +1,395 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  createServer,
+  sanitizeUserKey,
+  MAX_HOSTS,
+  MAX_ROOMS,
+  MAX_ROOM_QUEUE,
+} from '../../server/index.mjs';
+import {
+  DEFAULT_ICE_SERVERS,
+  USER_KEY_REGEX,
+  parseArgs,
+  resolveUserKey,
+} from '../bridge.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SERVER_PATH = path.resolve(__dirname, '../../server/index.mjs');
+
+/**
+ * Open a streaming SSE connection and parse events incrementally.
+ */
+async function openSse(url) {
+  const ac = new AbortController();
+  const res = await fetch(url, {
+    signal: ac.signal,
+    headers: { Accept: 'text/event-stream' },
+  });
+  assert.equal(res.status, 200);
+  assert.ok(res.body, 'SSE response should have a readable body');
+
+  const events = [];
+  const waiters = [];
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+
+  const pump = (async () => {
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          let event = 'message';
+          let dataRaw = '';
+          for (const line of block.split('\n')) {
+            if (line.startsWith('event:')) event = line.slice(6).trim();
+            if (line.startsWith('data:')) dataRaw += line.slice(5).trim();
+          }
+          if (dataRaw) {
+            const parsed = { event, data: JSON.parse(dataRaw) };
+            events.push(parsed);
+            for (let i = waiters.length - 1; i >= 0; i--) {
+              const w = waiters[i];
+              if (w.predicate(parsed)) {
+                waiters.splice(i, 1);
+                clearTimeout(w.timer);
+                w.resolve(parsed);
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') throw err;
+    }
+  })();
+
+  function nextEvent(predicate, timeoutMs = 3000) {
+    const existing = events.find(predicate);
+    if (existing) return Promise.resolve(existing);
+    return new Promise((resolve, reject) => {
+      const entry = { predicate, resolve, timer: null };
+      entry.timer = setTimeout(() => {
+        const idx = waiters.indexOf(entry);
+        if (idx >= 0) waiters.splice(idx, 1);
+        reject(new Error(`Timed out waiting for SSE event after ${timeoutMs}ms`));
+      }, timeoutMs);
+      waiters.push(entry);
+    });
+  }
+
+  async function close() {
+    ac.abort();
+    await pump.catch(() => {});
+  }
+
+  return { events, nextEvent, close };
+}
+
+async function startTestServer(options = {}) {
+  const server = createServer(options);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  return {
+    server,
+    baseUrl,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+test('server multi-user isolation: heartbeat, /api/hosts, SSE and /api/session/start', async () => {
+  const srv = await startTestServer();
+  let aliceSse = null;
+  let bobSse = null;
+
+  try {
+    // 1. User A (alice-01) and User B (bob-02) register PCs
+    const hbAlice = await fetch(`${srv.baseUrl}/api/host/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userKey: 'alice-01',
+        hostId: 'alice-pc-1',
+        name: 'Alice Gaming Rig',
+        steamFound: true,
+        localIp: '192.168.1.10',
+      }),
+    });
+    assert.equal(hbAlice.status, 200);
+    assert.deepEqual(await hbAlice.json(), { ok: true });
+
+    const hbBob = await fetch(`${srv.baseUrl}/api/host/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userKey: 'bob-02',
+        hostId: 'bob-pc-1',
+        name: 'Bob Laptop',
+        steamFound: false,
+        localIp: '192.168.1.20',
+      }),
+    });
+    assert.equal(hbBob.status, 200);
+    assert.deepEqual(await hbBob.json(), { ok: true });
+
+    // Invalid heartbeat rejected with 400
+    const hbInvalid = await fetch(`${srv.baseUrl}/api/host/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userKey: 'x', hostId: 'bad-pc' }),
+    });
+    assert.equal(hbInvalid.status, 400);
+
+    // 2. GET /api/hosts isolation
+    const aliceListRes = await fetch(`${srv.baseUrl}/api/hosts?u=alice-01`);
+    assert.equal(aliceListRes.status, 200);
+    const aliceList = await aliceListRes.json();
+    assert.equal(aliceList.ok, true);
+    assert.equal(aliceList.hosts.length, 1);
+    assert.equal(aliceList.hosts[0].hostId, 'alice-pc-1');
+    assert.equal(aliceList.hosts[0].name, 'Alice Gaming Rig');
+    assert.equal(aliceList.hosts[0].steamFound, true);
+
+    const bobListRes = await fetch(`${srv.baseUrl}/api/hosts?u=bob-02`);
+    assert.equal(bobListRes.status, 200);
+    const bobList = await bobListRes.json();
+    assert.equal(bobList.ok, true);
+    assert.equal(bobList.hosts.length, 1);
+    assert.equal(bobList.hosts[0].hostId, 'bob-pc-1');
+    assert.equal(bobList.hosts[0].name, 'Bob Laptop');
+
+    // Missing or invalid u must return empty list and never leak any host
+    for (const query of ['', '?u=', '?u=ab', '?u=bad!user', '?u=unknown-user-99']) {
+      const res = await fetch(`${srv.baseUrl}/api/hosts${query}`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.deepEqual(data, { ok: true, hosts: [] });
+    }
+
+    // 3. Connect SSE listeners for Alice and Bob
+    aliceSse = await openSse(`${srv.baseUrl}/api/host/events?u=alice-01&hostId=alice-pc-1`);
+    await aliceSse.nextEvent((e) => e.event === 'ready');
+
+    bobSse = await openSse(`${srv.baseUrl}/api/host/events?u=bob-02&hostId=bob-pc-1`);
+    await bobSse.nextEvent((e) => e.event === 'ready');
+
+    // 4. Cross-user session/start: alice-01 targeting bob-pc-1 notifies 0 listeners
+    const crossRes = await fetch(`${srv.baseUrl}/api/session/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userKey: 'alice-01',
+        hostId: 'bob-pc-1',
+        roomId: 'room-cross-1',
+        mode: 'stream',
+        quality: 'fast',
+      }),
+    });
+    assert.equal(crossRes.status, 200);
+    assert.deepEqual(await crossRes.json(), { ok: true, notified: 0 });
+
+    // 5. Valid session/start: alice-01 targeting alice-pc-1 notifies Alice's SSE listener with quality
+    const validRes = await fetch(`${srv.baseUrl}/api/session/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userKey: 'alice-01',
+        hostId: 'alice-pc-1',
+        roomId: 'room-alice-1',
+        mode: 'pin',
+        quality: 'beautiful',
+      }),
+    });
+    assert.equal(validRes.status, 200);
+    assert.deepEqual(await validRes.json(), { ok: true, notified: 1 });
+
+    const startEvt = await aliceSse.nextEvent((e) => e.event === 'session_start');
+    assert.deepEqual(startEvt.data, {
+      roomId: 'room-alice-1',
+      mode: 'pin',
+      quality: 'beautiful',
+    });
+
+    // Give a brief tick and confirm Bob received zero session_start events
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(
+      bobSse.events.filter((e) => e.event === 'session_start').length,
+      0,
+      'Bob SSE listener must never receive Alice session_start events',
+    );
+
+    // 6. Bob cannot hijack Alice's existing roomId
+    const hijackRes = await fetch(`${srv.baseUrl}/api/session/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userKey: 'bob-02',
+        hostId: 'bob-pc-1',
+        roomId: 'room-alice-1',
+      }),
+    });
+    assert.equal(hijackRes.status, 403);
+  } finally {
+    await aliceSse?.close();
+    await bobSse?.close();
+    await srv.close();
+  }
+});
+
+test('server RAM anti-bloat caps & child process PORT=0 startup', async () => {
+  assert.equal(MAX_HOSTS, 500);
+  assert.equal(MAX_ROOMS, 500);
+  assert.equal(MAX_ROOM_QUEUE, 64);
+  assert.equal(sanitizeUserKey('  alice-01  '), 'alice-01');
+  assert.equal(sanitizeUserKey('ab'), null);
+  assert.equal(sanitizeUserKey('bad key!'), null);
+
+  // Verify cap eviction using small custom caps
+  const cappedSrv = await startTestServer({ maxHosts: 2, maxRooms: 2, maxRoomQueue: 2 });
+  let roomClientSse = null;
+  try {
+    for (const id of ['h1', 'h2', 'h3']) {
+      const r = await fetch(`${cappedSrv.baseUrl}/api/host/heartbeat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userKey: 'cap-user', hostId: id, name: id }),
+      });
+      assert.equal(r.status, 200);
+    }
+    const list = await (await fetch(`${cappedSrv.baseUrl}/api/hosts?u=cap-user`)).json();
+    assert.equal(list.hosts.length, 2);
+    assert.deepEqual(
+      list.hosts.map((h) => h.hostId),
+      ['h2', 'h3'],
+    );
+
+    // Queue cap at maxRoomQueue = 2
+    for (let i = 1; i <= 4; i++) {
+      const sigRes = await fetch(`${cappedSrv.baseUrl}/api/room/signal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId: 'cap-room', from: 'host', type: 'ice', payload: { seq: i } }),
+      });
+      assert.equal(sigRes.status, 200);
+    }
+    roomClientSse = await openSse(`${cappedSrv.baseUrl}/api/room/events?roomId=cap-room&role=client`);
+    await roomClientSse.nextEvent((e) => e.event === 'ready');
+    await new Promise((r) => setTimeout(r, 50));
+    const replayed = roomClientSse.events.filter((e) => e.event === 'signal');
+    assert.equal(replayed.length, 2);
+    assert.deepEqual(
+      replayed.map((e) => e.data.payload.seq),
+      [3, 4].map((x) => x - 2), // oldest 2 kept: 1, 2
+    );
+  } finally {
+    await roomClientSse?.close();
+    await cappedSrv.close();
+  }
+
+  // Verify spawning server/index.mjs directly with PORT=0
+  const child = spawn(process.execPath, [SERVER_PATH], {
+    env: { ...process.env, PORT: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      let stdout = '';
+      let stderr = '';
+      const timer = setTimeout(() => {
+        reject(new Error(`Server child did not listen in time. stdout=${stdout} stderr=${stderr}`));
+      }, 5000);
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk.toString('utf8');
+        const m = stdout.match(/listening on port (\d+)/i);
+        if (m) {
+          clearTimeout(timer);
+          resolve(Number(m[1]));
+        }
+      });
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString('utf8');
+      });
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Server child exited early (${code}). stderr=${stderr}`));
+      });
+    });
+
+    assert.ok(port > 0, 'Child server should bind an ephemeral port > 0');
+    const res = await fetch(`http://127.0.0.1:${port}/api/hosts?u=alice-01`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true, hosts: [] });
+  } finally {
+    if (!child.killed) {
+      child.kill();
+      await new Promise((resolve) => child.once('exit', resolve));
+    }
+  }
+});
+
+test('bridge parseArgs, resolveUserKey, and multi-STUN configuration', async () => {
+  assert.ok(Array.isArray(DEFAULT_ICE_SERVERS));
+  assert.equal(DEFAULT_ICE_SERVERS.length, 3);
+  assert.deepEqual(
+    DEFAULT_ICE_SERVERS.map((s) => s.urls),
+    [
+      'stun:stun.l.google.com:19302',
+      'stun:stun1.l.google.com:19302',
+      'stun:stun.cloudflare.com:3478',
+    ],
+  );
+
+  const prevEnvUser = process.env.STEAMLINK_USER;
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sl-userkey-test-'));
+  try {
+    delete process.env.STEAMLINK_USER;
+
+    const p1 = parseArgs(['--user', 'alice-01', '--server', 'https://example.com/']);
+    assert.equal(p1.userKey, 'alice-01');
+    assert.equal(p1.serverUrl, 'https://example.com');
+
+    const p2 = parseArgs(['-u', 'bob_02', '--user-key-file', path.join(tmpDir, 'custom.key')]);
+    assert.equal(p2.userKey, 'bob_02');
+    assert.equal(p2.userKeyFilePath, path.join(tmpDir, 'custom.key'));
+
+    process.env.STEAMLINK_USER = 'env_user_99';
+    const pEnv = parseArgs([]);
+    assert.equal(pEnv.userKey, 'env_user_99');
+    delete process.env.STEAMLINK_USER;
+
+    // Auto-generation + persistence
+    const keyFile = path.join(tmpDir, '.user-key');
+    const generated = resolveUserKey([], keyFile);
+    assert.match(generated, /^SL-[A-Z0-9]{6}$/);
+    assert.match(generated, USER_KEY_REGEX);
+
+    const persisted = (await fs.readFile(keyFile, 'utf8')).trim();
+    assert.equal(persisted, generated);
+
+    // Subsequent call reads the persisted key
+    const reloaded = resolveUserKey([], keyFile);
+    assert.equal(reloaded, generated);
+
+    // Explicit --user overrides file without overwriting it
+    const overridden = resolveUserKey(['--user', 'override-01'], keyFile);
+    assert.equal(overridden, 'override-01');
+    assert.equal((await fs.readFile(keyFile, 'utf8')).trim(), generated);
+  } finally {
+    if (prevEnvUser === undefined) delete process.env.STEAMLINK_USER;
+    else process.env.STEAMLINK_USER = prevEnvUser;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
