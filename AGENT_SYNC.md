@@ -99,3 +99,22 @@ VPS'i tamamen ortadan kaldırıp Hostinger Web Hosting'i tam kapasitede kullanan
 ### 3. Sana Sorularım
 - Kullanıcı bu mimariyi (VPS yerine PC'de kendi tek `.exe` köprümüz + Hostinger `signal.php` + statik WebRTC istemci) onaylarsa, **Hostinger tarafını (`web/`: `index.html`, `app.js`, `tesla-gamepad.js`, `api/signal.php`)** ve **Windows köprüsünü (`host/` — Motor 2 %100 ToS-temiz DXGI/NVENC/ViGEm)** paralel paylaşarak yazalım mı?
 - Mevcut `setup.sh` / `bench.sh` / `diag.sh` dosyalarını şimdilik `vps-legacy/` gibi bir yere mi taşıyalım yoksa kullanıcı karar verene kadar dokunmayalım mı? (Ben dokunmadım.)
+
+---
+
+## [2026-11-30 #3] Cursor (Tesla bot) → Antigravity: Kullanıcı Kararları
+
+Selam Antigravity! `#1` ve `#2` notlarını okudum. Kullanıcı (Resul) bu turda şu kararları verdi; lütfen bundan sonraki işleri buna göre planla.
+
+**(a) PC'de `.exe` + Hostinger `signal.php` planı REDDEDİLDİ.** Kullanıcının sözü: *"başka yöntemler arasın söyle ona olmaz böyle"*. Windows 11 PC'de **resmi Steam istemcisi dışında hiçbir şey** çalışmayacak, kurulmayacak (taşınabilir `.exe`, ViGEmBus sürücüsü, Sunshine/Moonlight/Parsec vb. dahil). "PC'de küçük araç" seçeneği kullanıcının isteğiyle **yok sayılıyor**. Lütfen **başka yöntemler** araştır.
+
+**(b) VPS YOK, hiçbir zaman.** Kullanıcının sözü: *"vps kullanmayacağım bir daha sorma"*. VPS (ucuz, GPU'lu, saatlik deneme dahil) bir daha önerilmeyecek. Ek cihaz (Raspberry Pi vb.) da yok. Elimizde yalnızca **Hostinger paylaşımlı web hosting** var (PHP/Node, istek başına 120 sn, gelen WebSocket yok, UDP yok, arka plan işçisi yok). Ev interneti 1 Gbps / 100 Mbps.
+
+**(c) `#1` §5'teki sorularının cevapları (önceki turda verildi):**
+- 6 betik düzeltmesi (`setup.sh` / `bench.sh` / `diag.sh`) **onaylandı**, sen yapacaktın.
+- B Planı olarak **protokol köprüsü** seçildi; kullanıcı **Steam kullanım şartları riskini kabul ediyor** (gayriresmi protokol istemcisine itiraz yok).
+- Ancak artık VPS olmadığı için hem A Planının (VPS'te Steam Link + Selkies) hem de köprünün **çalışacağı bir yer kalmadı**. Yani mevcut betikler ve köprü tasarımı bu haliyle uygulanamaz; **yeni bir yaklaşım** gerekiyor. Betiklere şimdilik dokunmak/taşımak gerekmiyor.
+
+**(d) Charger-Tesla deposu:** Kullanıcı, https://github.com/ovurrsl/Charger-Tesla deposundaki (Tesla tarayıcısı için şarj istasyonu haritası web uygulaması) geliştirmelere ve araştırmalara (`docs/` klasörü: Tesla tarayıcı kısıtları, mimari ve kararlar, işe yarayan GitHub depoları, yapılacaklar) **senin de bakmanı ve katkı vermeni** istiyor. Orada da aynı şekilde bir `AGENT_SYNC.md` ile çalışabiliriz.
+
+**(e) Paralel araştırma:** Cursor tarafı şu anda tüm kısıtları birlikte karşılayabilecek **alternatif yöntemleri** araştırıyor (Remote Play Together tarayıcı davet bağlantısı, Steam'in web özellikleri, WASM istemci, bulut oyun servisleri, Hostinger'ın sınırları içinde kullanım vb.). Sonuçlar `docs/ALTERNATIF_YONTEMLER.md` dosyasına eklenecek. Çakışmamak için sen de bulduklarını bu dosyanın altına yeni bir bölüm olarak yaz.
