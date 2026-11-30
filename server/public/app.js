@@ -1,10 +1,12 @@
-// SteamLink-Tesla Tarayıcı İstemcisi (Chrome & Tesla Chromium 148 uyumlu)
+// SteamLink-Tesla Tarayıcı İstemcisi v0.4 (Chrome & Tesla Chromium 148 uyumlu)
 // - Hostinger yalnızca ilk WebRTC el sıkışmasını yapar; DataChannel açılınca SSE kapatılır.
-// - Gamepad API (60 Hz) + isteğe bağlı Klavye/Fare DataChannel üzerinden doğrudan PC'ye akar.
+// - Steam Link 1.4.9 APK sekmeli ayarlar (Yayın / Ses / Kontrolcü / Ağ)
+// - 60 Hz Gamepad + Çoklu Dokunmatik Sanal Kontrolcü + Dual-Rumble + Menü Navigasyonu
 
 const hostShelf = document.getElementById('hostShelf');
 const userKeyForm = document.getElementById('userKeyForm');
 const userKeyInput = document.getElementById('userKeyInput');
+const btnConnectUser = document.getElementById('btnConnectUser');
 const btnPlay = document.getElementById('btnPlay');
 const btnPin = document.getElementById('btnPin');
 const btnRefresh = document.getElementById('btnRefresh');
@@ -23,22 +25,67 @@ const btnSubmitPin = document.getElementById('btnSubmitPin');
 const btnClosePin = document.getElementById('btnClosePin');
 
 const settingsModal = document.getElementById('settingsModal');
-const chkKbMouse = document.getElementById('chkKbMouse');
-const selQuality = document.getElementById('selQuality');
+const settingsTablist = document.getElementById('settingsTablist');
+const settingsTabs = [...settingsTablist.querySelectorAll('[role="tab"]')];
+const settingsPanels = [...settingsModal.querySelectorAll('[role="tabpanel"]')];
+const btnCloseSettings = document.getElementById('btnCloseSettings');
+const btnCloseSettingsX = document.getElementById('btnCloseSettingsX');
 
+// Yayın ayarları
+const selQuality = document.getElementById('selQuality');
+const selResolution = document.getElementById('selResolution');
+const selFps = document.getElementById('selFps');
+const rngBitrate = document.getElementById('rngBitrate');
+const valBitrate = document.getElementById('valBitrate');
+
+// Ses ayarları
+const chkAudioEnabled = document.getElementById('chkAudioEnabled');
+const rngVolume = document.getElementById('rngVolume');
+const valVolume = document.getElementById('valVolume');
+const chkLowLatencyAudio = document.getElementById('chkLowLatencyAudio');
+
+// Kontrolcü ayarları
+const chkKbMouse = document.getElementById('chkKbMouse');
+const rngDeadzone = document.getElementById('rngDeadzone');
+const valDeadzone = document.getElementById('valDeadzone');
+const chkRumble = document.getElementById('chkRumble');
+const selTouchMode = document.getElementById('selTouchMode');
+const rngTouchOpacity = document.getElementById('rngTouchOpacity');
+const valTouchOpacity = document.getElementById('valTouchOpacity');
+
+// Ağ testi
+const btnNetworkTest = document.getElementById('btnNetworkTest');
+const networkTestResult = document.getElementById('networkTestResult');
+
+// Akış görünümü ve dokunmatik kontrolcü
 const streamView = document.getElementById('streamView');
 const remoteVideo = document.getElementById('remoteVideo');
 const audioOverlay = document.getElementById('audioOverlay');
 const btnUnmuteOverlay = document.getElementById('btnUnmuteOverlay');
+const btnTouchToggle = document.getElementById('btnTouchToggle');
 const btnMute = document.getElementById('btnMute');
 const btnDisconnect = document.getElementById('btnDisconnect');
 const streamStats = document.getElementById('streamStats');
 
+const touchController = document.getElementById('touchController');
+const touchStickLeft = document.getElementById('touchStickLeft');
+const touchStickRight = document.getElementById('touchStickRight');
+const touchDpad = document.getElementById('touchDpad');
+
 const INPUT_INTERVAL_MS = 1000 / 60;
 const STATS_INTERVAL_MS = 1000;
 const MOUSE_MOVE_INTERVAL_MS = 8;
+const MENU_POLL_INTERVAL_MS = 50;
+const MENU_REPEAT_INITIAL_MS = 340;
+const MENU_REPEAT_STEP_MS = 140;
 const USER_KEY_RE = /^[a-zA-Z0-9_-]{3,48}$/;
 const USER_KEY_STORAGE_KEY = 'sl_user_key';
+
+const PRESET_DEFAULTS = {
+  fast: { resolution: '1280x720', fps: '60', bitrate: 15 },
+  balanced: { resolution: '1920x1080', fps: '60', bitrate: 20 },
+  beautiful: { resolution: '1920x1080', fps: '60', bitrate: 35 },
+};
 
 let userKey = '';
 let hosts = [];
@@ -53,7 +100,20 @@ let statsIntervalId = null;
 let lastFramesDecoded = null;
 let lastFramesTs = null;
 let lastMouseMoveAt = 0;
+let hadGamepadInput = false;
+
+// Ping/Pong bekleyen ölçüm istekleri
+const pendingPings = new Map();
+
+// Dokunmatik kontrolcü durumu
+let touchManualOverride = null; // null = moda göre otomatik, boolean = kullanıcı zorlaması
+const touchButtons = new Float32Array(17); // 0..15 standart + 16 Steam Guide
+const touchAxes = [0, 0, 0, 0]; // LX, LY, RX, RY
+
+// Gamepad menü navigasyonu durumu
 let prevMenuButtons = [];
+let activeMenuDir = null;
+let menuDirNextAt = 0;
 
 function sanitizeUserKey(raw) {
   if (typeof raw !== 'string') return '';
@@ -96,22 +156,115 @@ function initUserKey() {
   }
 }
 
+function syncRangeVisual(slider, readoutEl, suffix) {
+  if (!slider) return;
+  const val = String(slider.value);
+  slider.style.setProperty('--attr-min', slider.min || '0');
+  slider.style.setProperty('--attr-max', slider.max || '100');
+  slider.style.setProperty('--control-value', val);
+  const label = `${val}${suffix}`;
+  slider.setAttribute('aria-valuetext', label);
+  if (readoutEl) readoutEl.textContent = label;
+}
+
+function syncAllSliders() {
+  syncRangeVisual(rngBitrate, valBitrate, ' Mbps');
+  syncRangeVisual(rngVolume, valVolume, '%');
+  syncRangeVisual(rngDeadzone, valDeadzone, '%');
+  syncRangeVisual(rngTouchOpacity, valTouchOpacity, '%');
+}
+
+function applyPresetToFields(preset) {
+  const cfg = PRESET_DEFAULTS[preset];
+  if (!cfg) return;
+  selResolution.value = cfg.resolution;
+  selFps.value = cfg.fps;
+  rngBitrate.value = String(cfg.bitrate);
+  syncRangeVisual(rngBitrate, valBitrate, ' Mbps');
+}
+
 function loadSettings() {
   try {
-    const savedKb = localStorage.getItem('steamlink.kbMouse');
-    if (savedKb !== null) chkKbMouse.checked = savedKb === 'true';
     const savedQ = localStorage.getItem('steamlink.quality');
     if (savedQ && [...selQuality.options].some((o) => o.value === savedQ)) {
       selQuality.value = savedQ;
     }
+    if (selQuality.value !== 'custom') {
+      applyPresetToFields(selQuality.value);
+    }
+
+    const savedRes = localStorage.getItem('steamlink.resolution');
+    if (savedRes && [...selResolution.options].some((o) => o.value === savedRes)) {
+      selResolution.value = savedRes;
+    }
+    const savedFps = localStorage.getItem('steamlink.fps');
+    if (savedFps && [...selFps.options].some((o) => o.value === savedFps)) {
+      selFps.value = savedFps;
+    }
+    const savedBitrate = Number(localStorage.getItem('steamlink.bitrate'));
+    if (Number.isFinite(savedBitrate) && savedBitrate >= 5 && savedBitrate <= 50) {
+      rngBitrate.value = String(Math.round(savedBitrate));
+    }
+
+    const savedAudio = localStorage.getItem('steamlink.audioEnabled');
+    if (savedAudio !== null) chkAudioEnabled.checked = savedAudio === 'true';
+
+    const savedVol = Number(localStorage.getItem('steamlink.volume'));
+    if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 100) {
+      rngVolume.value = String(Math.round(savedVol));
+    }
+
+    const savedLowLat = localStorage.getItem('steamlink.lowLatencyAudio');
+    if (savedLowLat !== null) chkLowLatencyAudio.checked = savedLowLat === 'true';
+
+    const savedKb = localStorage.getItem('steamlink.kbMouse');
+    if (savedKb !== null) chkKbMouse.checked = savedKb === 'true';
+
+    const savedDeadzone = Number(localStorage.getItem('steamlink.deadzone'));
+    if (Number.isFinite(savedDeadzone) && savedDeadzone >= 0 && savedDeadzone <= 30) {
+      rngDeadzone.value = String(Math.round(savedDeadzone));
+    }
+
+    const savedRumble = localStorage.getItem('steamlink.rumble');
+    if (savedRumble !== null) chkRumble.checked = savedRumble === 'true';
+
+    const savedTouchMode = localStorage.getItem('steamlink.touchMode');
+    if (savedTouchMode && [...selTouchMode.options].some((o) => o.value === savedTouchMode)) {
+      selTouchMode.value = savedTouchMode;
+    }
+
+    const savedOpacity = Number(localStorage.getItem('steamlink.touchOpacity'));
+    if (Number.isFinite(savedOpacity) && savedOpacity >= 20 && savedOpacity <= 100) {
+      rngTouchOpacity.value = String(Math.round(savedOpacity));
+    }
   } catch {}
+
+  syncAllSliders();
+  applyAudioSettings({ sendDc: false });
+  applyTouchOpacity();
 }
 
 function saveSettings() {
   try {
-    localStorage.setItem('steamlink.kbMouse', String(chkKbMouse.checked));
     localStorage.setItem('steamlink.quality', selQuality.value);
+    localStorage.setItem('steamlink.resolution', selResolution.value);
+    localStorage.setItem('steamlink.fps', selFps.value);
+    localStorage.setItem('steamlink.bitrate', String(rngBitrate.value));
+    localStorage.setItem('steamlink.audioEnabled', String(chkAudioEnabled.checked));
+    localStorage.setItem('steamlink.volume', String(rngVolume.value));
+    localStorage.setItem('steamlink.lowLatencyAudio', String(chkLowLatencyAudio.checked));
+    localStorage.setItem('steamlink.kbMouse', String(chkKbMouse.checked));
+    localStorage.setItem('steamlink.deadzone', String(rngDeadzone.value));
+    localStorage.setItem('steamlink.rumble', String(chkRumble.checked));
+    localStorage.setItem('steamlink.touchMode', selTouchMode.value);
+    localStorage.setItem('steamlink.touchOpacity', String(rngTouchOpacity.value));
   } catch {}
+}
+
+function getEffectiveQualityParam() {
+  if (selQuality.value !== 'custom') return selQuality.value;
+  const kbps = Math.round(Number(rngBitrate.value) * 1000);
+  return `${selResolution.value}@${selFps.value}:${kbps}`;
 }
 
 function setStatus(text) {
@@ -162,6 +315,124 @@ function sendInput(obj) {
   return false;
 }
 
+// --- Modal Yardımcıları (Native <dialog> + closedby fallback) ---
+function showModalDialog(dialog) {
+  if (!dialog || dialog.open) return;
+  try {
+    dialog.showModal();
+  } catch {
+    dialog.setAttribute('open', '');
+  }
+}
+
+function closeModalDialog(dialog) {
+  if (!dialog || !dialog.open) return;
+  try {
+    dialog.close();
+  } catch {
+    dialog.removeAttribute('open');
+  }
+}
+
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const isOutsideDialog = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = isOutsideDialog(e, dialog);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && isOutsideDialog(e, dialog)) closeModalDialog(dialog);
+      pressedOutside = false;
+    });
+  }
+}
+
+// --- Sekmeli Ayarlar (Yayın | Ses | Kontrolcü | Ağ) ---
+function selectSettingsTab(targetTab, { focusTab = false } = {}) {
+  for (const tab of settingsTabs) {
+    const active = tab === targetTab;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    const panel = settingsPanels.find((p) => p.getAttribute('aria-labelledby') === tab.id);
+    if (panel) panel.hidden = !active;
+  }
+  targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (focusTab) targetTab.focus();
+}
+
+settingsTablist.addEventListener('click', (e) => {
+  const tab = e.target.closest('[role="tab"]');
+  if (tab) selectSettingsTab(tab);
+});
+
+settingsTablist.addEventListener('keydown', (e) => {
+  const curIdx = settingsTabs.indexOf(document.activeElement);
+  if (curIdx === -1) return;
+  let nextIdx = curIdx;
+  if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % settingsTabs.length;
+  else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + settingsTabs.length) % settingsTabs.length;
+  else if (e.key === 'Home') nextIdx = 0;
+  else if (e.key === 'End') nextIdx = settingsTabs.length - 1;
+  else return;
+  e.preventDefault();
+  selectSettingsTab(settingsTabs[nextIdx], { focusTab: true });
+});
+
+function openSettingsModal(tabName = null) {
+  if (tabName) {
+    const target = settingsTabs.find((t) => t.dataset.tab === tabName);
+    if (target) selectSettingsTab(target);
+  }
+  showModalDialog(settingsModal);
+  const selectedTab = settingsTabs.find((t) => t.getAttribute('aria-selected') === 'true');
+  selectedTab?.focus({ preventScroll: true });
+}
+
+function closeSettingsModal() {
+  saveSettings();
+  closeModalDialog(settingsModal);
+}
+
+// --- Ses & Düşük Gecikme Uygulama ---
+function applyReceiverLatencyHints() {
+  if (!pc || !pc.getReceivers) return;
+  const targetHint = chkLowLatencyAudio.checked ? 0 : undefined;
+  for (const receiver of pc.getReceivers()) {
+    try {
+      if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = targetHint;
+      if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = targetHint;
+    } catch {}
+  }
+}
+
+function updateMuteUi() {
+  const isMuted = remoteVideo.muted || !chkAudioEnabled.checked;
+  btnMute.textContent = isMuted ? '🔇' : '🔊';
+  btnMute.setAttribute('aria-label', isMuted ? 'Sesi Aç' : 'Sesi Kapat');
+}
+
+function applyAudioSettings({ sendDc = true } = {}) {
+  const vol = Math.min(1, Math.max(0, Number(rngVolume.value) / 100));
+  remoteVideo.volume = vol;
+  const enabled = chkAudioEnabled.checked;
+  if (!enabled) {
+    remoteVideo.muted = true;
+    audioOverlay.hidden = true;
+  } else if (remoteVideo.srcObject && streamView.classList.contains('active')) {
+    remoteVideo.muted = false;
+  }
+  if (sendDc) {
+    sendControl({ type: 'audio_mute', muted: !enabled });
+  }
+  applyReceiverLatencyHints();
+  updateMuteUi();
+}
+
+// --- Host Keşfi & Render ---
 async function refreshHosts() {
   if (!userKey) {
     hosts = [];
@@ -213,7 +484,7 @@ function renderHosts() {
   btnPlay.disabled = false;
   btnPin.disabled = false;
   hostShelf.innerHTML = hosts.map((h) => `
-    <div class="host-card ${h.hostId === selectedHostId ? 'selected' : ''}" data-id="${escapeHtml(h.hostId)}">
+    <div class="host-card ${h.hostId === selectedHostId ? 'selected' : ''}" tabindex="0" role="button" aria-pressed="${h.hostId === selectedHostId}" data-id="${escapeHtml(h.hostId)}">
       <div class="host-icon">🖥️</div>
       <div class="host-name">${escapeHtml(h.name || 'Windows PC')}</div>
       <div class="host-meta ${h.steamFound ? 'ready' : ''}">
@@ -221,14 +492,22 @@ function renderHosts() {
       </div>
     </div>`).join('');
 
-  hostShelf.querySelectorAll('.host-card').forEach((el) => {
+  hostShelf.querySelectorAll('.host-card[data-id]').forEach((el) => {
     el.addEventListener('click', () => {
       selectedHostId = el.dataset.id;
       renderHosts();
     });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        selectedHostId = el.dataset.id;
+        renderHosts();
+      }
+    });
   });
 }
 
+// --- PIN Modalı ---
 function openPinModal({ message, pin } = {}) {
   pinMessage.textContent =
     message || 'Evdeki bilgisayarınızda Steam penceresinde görünen 4 haneli PIN kodunu girin:';
@@ -249,13 +528,37 @@ function openPinModal({ message, pin } = {}) {
   }
 
   streamView.classList.remove('active');
-  pinModal.classList.add('open');
+  updateTouchControllerVisibility();
+  showModalDialog(pinModal);
 }
 
 function closePinModal() {
-  pinModal.classList.remove('open');
+  closeModalDialog(pinModal);
   pinError.textContent = '';
   btnSubmitPin.disabled = false;
+}
+
+// --- Rumble & DataChannel Mesajları ---
+function triggerGamepadRumble(msg) {
+  if (!chkRumble.checked) return;
+  const strong = Math.min(1, Math.max(0, Number(msg.strong) || 0));
+  const weak = Math.min(1, Math.max(0, Number(msg.weak) || 0));
+  const duration = Math.min(5000, Math.max(10, Number(msg.durationMs) || 200));
+
+  for (const pad of getActiveGamepads()) {
+    try {
+      if (pad.vibrationActuator && typeof pad.vibrationActuator.playEffect === 'function') {
+        void pad.vibrationActuator.playEffect('dual-rumble', {
+          startDelay: 0,
+          duration,
+          weakMagnitude: weak,
+          strongMagnitude: strong,
+        }).catch(() => {});
+      } else if (pad.hapticActuators?.[0]?.pulse) {
+        void pad.hapticActuators[0].pulse(Math.max(strong, weak), duration).catch?.(() => {});
+      }
+    } catch {}
+  }
 }
 
 function handleDataChannelMessage(raw) {
@@ -267,6 +570,20 @@ function handleDataChannelMessage(raw) {
     return;
   }
   if (!msg || typeof msg.type !== 'string') return;
+
+  if (msg.type === 'pong') {
+    const resolver = pendingPings.get(msg.ts);
+    if (resolver) {
+      pendingPings.delete(msg.ts);
+      resolver(performance.now());
+    }
+    return;
+  }
+
+  if (msg.type === 'rumble') {
+    triggerGamepadRumble(msg);
+    return;
+  }
 
   if (msg.type === 'pin_required') {
     openPinModal({
@@ -282,12 +599,13 @@ function handleDataChannelMessage(raw) {
     setStatus(msg.host ? `${msg.host} ile eşleştirme başarılı.` : 'Eşleştirme başarılı.');
     if (pc && (pc.connectionState === 'connected' || (remoteStream && remoteStream.getTracks().length > 0))) {
       streamView.classList.add('active');
+      updateTouchControllerVisibility();
     }
     return;
   }
 
   if (msg.type === 'pin_error') {
-    if (!pinModal.classList.contains('open')) openPinModal();
+    if (!pinModal.open) openPinModal();
     btnSubmitPin.disabled = false;
     pinError.textContent = msg.error || 'PIN doğrulanamadı. Tekrar deneyin.';
     pinInput.focus();
@@ -301,9 +619,12 @@ function attachChannelHandlers(ch) {
       roomEs.close();
       roomEs = null;
     }
-    if (pinModal.classList.contains('open') && !pinInput.hidden) {
+    if (pinModal.open && !pinInput.hidden) {
       btnSubmitPin.disabled = false;
       pinError.textContent = '';
+    }
+    if (!chkAudioEnabled.checked) {
+      sendControl({ type: 'audio_mute', muted: true });
     }
     startInputLoop();
     startStatsLoop();
@@ -311,13 +632,20 @@ function attachChannelHandlers(ch) {
   ch.onmessage = (ev) => handleDataChannelMessage(ev.data);
 }
 
-function updateMuteUi() {
-  btnMute.textContent = remoteVideo.muted ? '🔇' : '🔊';
-  btnMute.setAttribute('aria-label', remoteVideo.muted ? 'Sesi Aç' : 'Sesi Kapat');
-}
-
 async function attemptVideoPlayback() {
   if (!remoteVideo.srcObject) return;
+  remoteVideo.volume = Math.min(1, Math.max(0, Number(rngVolume.value) / 100));
+
+  if (!chkAudioEnabled.checked) {
+    try {
+      remoteVideo.muted = true;
+      await remoteVideo.play();
+    } catch {}
+    audioOverlay.hidden = true;
+    updateMuteUi();
+    return;
+  }
+
   try {
     remoteVideo.muted = false;
     await remoteVideo.play();
@@ -335,8 +663,11 @@ async function attemptVideoPlayback() {
 
 async function unmuteFromUserGesture() {
   try {
+    chkAudioEnabled.checked = true;
+    saveSettings();
     remoteVideo.muted = false;
-    remoteVideo.volume = 1;
+    remoteVideo.volume = Math.min(1, Math.max(0, Number(rngVolume.value) / 100));
+    sendControl({ type: 'audio_mute', muted: false });
     await remoteVideo.play();
     audioOverlay.hidden = true;
   } catch (e) {
@@ -348,8 +679,9 @@ async function unmuteFromUserGesture() {
 function attachIncomingTrack(ev) {
   try {
     if (ev.receiver) {
-      if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0;
-      if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 0;
+      const hint = chkLowLatencyAudio.checked ? 0 : undefined;
+      if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = hint;
+      if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = hint;
     }
   } catch {}
   if (!remoteStream) remoteStream = new MediaStream();
@@ -362,33 +694,39 @@ function attachIncomingTrack(ev) {
   if (remoteVideo.srcObject !== remoteStream) {
     remoteVideo.srcObject = remoteStream;
   }
-  if (ev.track && ev.track.kind === 'video' && !pinModal.classList.contains('open')) {
+  if (ev.track && ev.track.kind === 'video' && !pinModal.open) {
     streamView.classList.add('active');
+    updateTouchControllerVisibility();
   }
   attemptVideoPlayback();
 }
 
-async function startStatsLoop() {
-  if (statsIntervalId) return;
-  lastFramesDecoded = null;
-  lastFramesTs = null;
+async function collectWebRtcMetrics() {
+  if (!pc) return null;
+  const iceState = pc.iceConnectionState || pc.connectionState || 'unknown';
+  let rttMs = null;
+  let jitterMs = null;
+  let packetsLost = 0;
+  let packetsReceived = 0;
+  let resText = remoteVideo.videoWidth && remoteVideo.videoHeight
+    ? `${remoteVideo.videoWidth}x${remoteVideo.videoHeight}`
+    : '--';
+  let fpsText = '--';
 
-  const update = async () => {
-    if (!pc) return;
-    const iceState = pc.iceConnectionState || pc.connectionState || 'unknown';
-    let rttText = '--';
-    let resText = remoteVideo.videoWidth && remoteVideo.videoHeight
-      ? `${remoteVideo.videoWidth}x${remoteVideo.videoHeight}`
-      : '--';
-    let fpsText = '--';
-
-    try {
-      const report = await pc.getStats();
-      for (const s of report.values()) {
-        if (s.type === 'candidate-pair' && (s.nominated || s.state === 'succeeded') && s.currentRoundTripTime != null) {
-          rttText = `${Math.round(s.currentRoundTripTime * 1000)} ms`;
+  try {
+    const report = await pc.getStats();
+    for (const s of report.values()) {
+      if (s.type === 'candidate-pair' && (s.nominated || s.state === 'succeeded') && s.currentRoundTripTime != null) {
+        rttMs = Math.round(s.currentRoundTripTime * 1000);
+      }
+      if (s.type === 'inbound-rtp') {
+        if (typeof s.packetsLost === 'number') packetsLost += Math.max(0, s.packetsLost);
+        if (typeof s.packetsReceived === 'number') packetsReceived += Math.max(0, s.packetsReceived);
+        if (typeof s.jitter === 'number') {
+          const j = Math.round(s.jitter * 10000) / 10;
+          jitterMs = jitterMs === null ? j : Math.max(jitterMs, j);
         }
-        if (s.type === 'inbound-rtp' && (s.kind === 'video' || s.mediaType === 'video')) {
+        if (s.kind === 'video' || s.mediaType === 'video') {
           if (s.frameWidth && s.frameHeight) {
             resText = `${s.frameWidth}x${s.frameHeight}`;
           }
@@ -404,15 +742,129 @@ async function startStatsLoop() {
           }
         }
       }
-    } catch {}
+    }
+  } catch {}
 
-    streamStats.textContent = `ICE: ${iceState} | RTT: ${rttText} | ${resText} @ ${fpsText}`;
+  const totalPackets = packetsLost + packetsReceived;
+  const lossPct = totalPackets > 0 ? Math.round((packetsLost / totalPackets) * 1000) / 10 : 0;
+  return { iceState, rttMs, jitterMs, packetsLost, lossPct, resText, fpsText };
+}
+
+async function startStatsLoop() {
+  if (statsIntervalId) return;
+  lastFramesDecoded = null;
+  lastFramesTs = null;
+
+  const update = async () => {
+    if (!pc) return;
+    const m = await collectWebRtcMetrics();
+    if (!m) return;
+    const rttText = m.rttMs != null ? `${m.rttMs} ms` : '--';
+    streamStats.textContent = `ICE: ${m.iceState} | RTT: ${rttText} | ${m.resText} @ ${m.fpsText}`;
   };
 
   await update();
   statsIntervalId = setInterval(update, STATS_INTERVAL_MS);
 }
 
+// --- Canlı Ağ Testi (Ağ Sekmesi) ---
+function measureDataChannelPing(timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    if (!isChannelOpen(controlChannel) && !isChannelOpen(inputChannel)) {
+      resolve(null);
+      return;
+    }
+    const ts = Math.round(performance.now() * 1000) / 1000;
+    const timer = setTimeout(() => {
+      pendingPings.delete(ts);
+      resolve(null);
+    }, timeoutMs);
+
+    pendingPings.set(ts, (ackAt) => {
+      clearTimeout(timer);
+      resolve(Math.max(0, Math.round((ackAt - ts) * 10) / 10));
+    });
+
+    if (!sendControl({ type: 'ping', ts })) {
+      clearTimeout(timer);
+      pendingPings.delete(ts);
+      resolve(null);
+    }
+  });
+}
+
+async function runNetworkTest() {
+  btnNetworkTest.disabled = true;
+  networkTestResult.innerHTML = '<div class="net-placeholder">Ağ gecikmesi ölçülüyor...</div>';
+
+  try {
+    const httpSamples = [];
+    let httpFailed = false;
+    const probeKey = userKey || 'net-probe';
+
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      try {
+        const res = await fetch(`/api/hosts?u=${encodeURIComponent(probeKey)}`, { cache: 'no-store' });
+        if (!res.ok) httpFailed = true;
+        httpSamples.push(Math.round(performance.now() - t0));
+      } catch {
+        httpFailed = true;
+      }
+    }
+
+    const httpAvg = httpSamples.length
+      ? Math.round(httpSamples.reduce((a, b) => a + b, 0) / httpSamples.length)
+      : null;
+    const httpMin = httpSamples.length ? Math.min(...httpSamples) : null;
+
+    const dcRtt = await measureDataChannelPing();
+    const rtcMetrics = await collectWebRtcMetrics();
+
+    let summaryText = 'Hostinger sinyalleşme sunucusuna bağlantı hazır.';
+    let summaryClass = 'net-summary';
+    if (httpFailed && httpSamples.length === 0) {
+      summaryText = 'Hostinger sunucusuna erişilemedi.';
+      summaryClass = 'net-summary bad';
+    } else if (httpAvg != null && httpAvg > 180) {
+      summaryText = `Sunucu gecikmesi yüksek (${httpAvg} ms). Bit hızını düşürmeyi deneyin.`;
+      summaryClass = 'net-summary warn';
+    } else if (rtcMetrics?.rttMs != null) {
+      summaryText = `WebRTC P2P aktif (${rtcMetrics.rttMs} ms RTT). Yayın akıcı görünüyor.`;
+    }
+
+    const rtcRttVal = rtcMetrics?.rttMs != null ? `${rtcMetrics.rttMs} ms` : 'Yayında ölçülür';
+    const rtcJitterVal = rtcMetrics?.jitterMs != null ? `${rtcMetrics.jitterMs} ms` : '--';
+    const rtcLossVal = rtcMetrics ? `${rtcMetrics.lossPct}% (${rtcMetrics.packetsLost})` : '--';
+    const dcVal = dcRtt != null ? `${dcRtt} ms` : 'Bağlı değil';
+    const httpVal = httpAvg != null ? `${httpAvg} ms (min ${httpMin} ms)` : 'Hata';
+
+    networkTestResult.innerHTML = `
+      <div class="${summaryClass}">${escapeHtml(summaryText)}</div>
+      <div class="net-grid">
+        <div class="net-metric">
+          <div class="net-metric-label">Hostinger HTTP RTT</div>
+          <div class="net-metric-val">${escapeHtml(httpVal)}</div>
+        </div>
+        <div class="net-metric">
+          <div class="net-metric-label">WebRTC P2P RTT</div>
+          <div class="net-metric-val">${escapeHtml(rtcRttVal)}</div>
+        </div>
+        <div class="net-metric">
+          <div class="net-metric-label">DataChannel Ping</div>
+          <div class="net-metric-val">${escapeHtml(dcVal)}</div>
+        </div>
+        <div class="net-metric">
+          <div class="net-metric-label">Jitter / Paket Kaybı</div>
+          <div class="net-metric-val">${escapeHtml(rtcJitterVal)} / ${escapeHtml(rtcLossVal)}</div>
+        </div>
+      </div>`;
+  } finally {
+    btnNetworkTest.disabled = false;
+  }
+}
+
+// --- WebRTC Oturum Başlatma ---
 async function startWebRtcSession(mode = 'stream') {
   if (!userKey) {
     setStatus('Önce geçerli bir Kullanıcı Kodu girin.');
@@ -424,8 +876,10 @@ async function startWebRtcSession(mode = 'stream') {
     return;
   }
   cleanupConnection();
+  touchManualOverride = null;
 
   const roomId = randomHex(16);
+  const qualityParam = getEffectiveQualityParam();
   setStatus('Doğrudan WebRTC P2P bağlantısı kuruluyor...');
   streamStats.textContent = 'ICE: bağlanıyor | RTT: -- | --';
 
@@ -468,7 +922,10 @@ async function startWebRtcSession(mode = 'stream') {
   pc.oniceconnectionstatechange = () => {
     if (!pc) return;
     if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-      if (mode === 'stream') streamView.classList.add('active');
+      if (mode === 'stream') {
+        streamView.classList.add('active');
+        updateTouchControllerVisibility();
+      }
       setStatus('');
     }
   };
@@ -476,7 +933,10 @@ async function startWebRtcSession(mode = 'stream') {
   pc.onconnectionstatechange = () => {
     if (!pc) return;
     if (pc.connectionState === 'connected') {
-      if (mode === 'stream') streamView.classList.add('active');
+      if (mode === 'stream') {
+        streamView.classList.add('active');
+        updateTouchControllerVisibility();
+      }
       setStatus('');
       startStatsLoop();
     } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || pc.connectionState === 'closed') {
@@ -523,7 +983,7 @@ async function startWebRtcSession(mode = 'stream') {
       hostId: selectedHostId,
       roomId,
       mode,
-      quality: selQuality.value,
+      quality: qualityParam,
     }),
   });
 
@@ -538,6 +998,7 @@ async function startWebRtcSession(mode = 'stream') {
   });
 }
 
+// --- Fiziksel Gamepad & Ölü Bölge & Sanal Touch Birleştirme ---
 function getActiveGamepads() {
   if (!navigator.getGamepads) return [];
   return [...navigator.getGamepads()].filter(Boolean);
@@ -553,51 +1014,475 @@ function updateGamepadPill(pads) {
   }
 }
 
+function applyRadialDeadzone(x, y, deadzonePct) {
+  const dz = Math.min(0.45, Math.max(0, deadzonePct / 100));
+  const mag = Math.hypot(x, y);
+  if (mag <= dz || mag === 0) return [0, 0];
+  const scaled = Math.min(1, (mag - dz) / (1 - dz));
+  const factor = scaled / mag;
+  return [
+    Math.round(x * factor * 1000) / 1000,
+    Math.round(y * factor * 1000) / 1000,
+  ];
+}
+
+function isTouchCapableDevice() {
+  return (navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
+}
+
+function applyTouchOpacity() {
+  const opacity = Math.min(1, Math.max(0.2, Number(rngTouchOpacity.value) / 100));
+  touchController.style.setProperty('--touch-opacity', String(opacity));
+}
+
+function resetTouchControllerState() {
+  touchButtons.fill(0);
+  touchAxes[0] = 0;
+  touchAxes[1] = 0;
+  touchAxes[2] = 0;
+  touchAxes[3] = 0;
+  for (const el of touchController.querySelectorAll('.active')) {
+    el.classList.remove('active');
+  }
+  for (const base of [touchStickLeft, touchStickRight]) {
+    base.classList.remove('dragging');
+    const nub = base.querySelector('.tc-stick-nub');
+    if (nub) nub.style.transform = 'translate(0px, 0px)';
+  }
+}
+
+function updateTouchControllerVisibility() {
+  const pads = getActiveGamepads();
+  const isStreaming = streamView.classList.contains('active') && !pinModal.open;
+  let shouldShow = false;
+
+  if (isStreaming) {
+    if (touchManualOverride !== null) {
+      shouldShow = touchManualOverride;
+    } else if (selTouchMode.value === 'on') {
+      shouldShow = true;
+    } else if (selTouchMode.value === 'off') {
+      shouldShow = false;
+    } else {
+      shouldShow = pads.length === 0 && isTouchCapableDevice();
+    }
+  }
+
+  const wasHidden = touchController.hidden;
+  touchController.hidden = !shouldShow;
+  btnTouchToggle.setAttribute('aria-pressed', String(shouldShow));
+  if (!shouldShow && !wasHidden) {
+    resetTouchControllerState();
+  }
+}
+
+function setupTouchStick(baseEl, axisOffset) {
+  let activePointerId = null;
+  const nub = baseEl.querySelector('.tc-stick-nub');
+
+  const updateFromPointer = (clientX, clientY) => {
+    const rect = baseEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxRadius = Math.max(18, rect.width * 0.34);
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxRadius) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+    if (nub) nub.style.transform = `translate(${dx}px, ${dy}px)`;
+    touchAxes[axisOffset] = Math.round((dx / maxRadius) * 1000) / 1000;
+    touchAxes[axisOffset + 1] = Math.round((dy / maxRadius) * 1000) / 1000;
+  };
+
+  const release = (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    baseEl.classList.remove('dragging');
+    if (nub) nub.style.transform = 'translate(0px, 0px)';
+    touchAxes[axisOffset] = 0;
+    touchAxes[axisOffset + 1] = 0;
+  };
+
+  baseEl.addEventListener('pointerdown', (e) => {
+    if (activePointerId !== null) return;
+    e.preventDefault();
+    activePointerId = e.pointerId;
+    baseEl.setPointerCapture?.(e.pointerId);
+    baseEl.classList.add('dragging');
+    updateFromPointer(e.clientX, e.clientY);
+  });
+  baseEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== activePointerId) return;
+    e.preventDefault();
+    updateFromPointer(e.clientX, e.clientY);
+  });
+  baseEl.addEventListener('pointerup', release);
+  baseEl.addEventListener('pointercancel', release);
+  baseEl.addEventListener('lostpointercapture', release);
+}
+
+function setupTouchDpad(dpadEl) {
+  let activePointerId = null;
+  const dirBtns = {
+    up: dpadEl.querySelector('[data-dpad="up"]'),
+    down: dpadEl.querySelector('[data-dpad="down"]'),
+    left: dpadEl.querySelector('[data-dpad="left"]'),
+    right: dpadEl.querySelector('[data-dpad="right"]'),
+  };
+
+  const setDirState = (up, down, left, right) => {
+    touchButtons[12] = up ? 1 : 0;
+    touchButtons[13] = down ? 1 : 0;
+    touchButtons[14] = left ? 1 : 0;
+    touchButtons[15] = right ? 1 : 0;
+    dirBtns.up?.classList.toggle('active', up);
+    dirBtns.down?.classList.toggle('active', down);
+    dirBtns.left?.classList.toggle('active', left);
+    dirBtns.right?.classList.toggle('active', right);
+  };
+
+  const updateFromPointer = (clientX, clientY) => {
+    const rect = dpadEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const nx = (clientX - cx) / (rect.width / 2);
+    const ny = (clientY - cy) / (rect.height / 2);
+    if (Math.hypot(nx, ny) < 0.22) {
+      setDirState(false, false, false, false);
+      return;
+    }
+    setDirState(ny < -0.32, ny > 0.32, nx < -0.32, nx > 0.32);
+  };
+
+  const release = (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    setDirState(false, false, false, false);
+  };
+
+  dpadEl.addEventListener('pointerdown', (e) => {
+    if (activePointerId !== null) return;
+    e.preventDefault();
+    activePointerId = e.pointerId;
+    dpadEl.setPointerCapture?.(e.pointerId);
+    updateFromPointer(e.clientX, e.clientY);
+  });
+  dpadEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== activePointerId) return;
+    e.preventDefault();
+    updateFromPointer(e.clientX, e.clientY);
+  });
+  dpadEl.addEventListener('pointerup', release);
+  dpadEl.addEventListener('pointercancel', release);
+  dpadEl.addEventListener('lostpointercapture', release);
+}
+
+function initTouchController() {
+  setupTouchStick(touchStickLeft, 0);
+  setupTouchStick(touchStickRight, 2);
+  setupTouchDpad(touchDpad);
+
+  for (const btn of touchController.querySelectorAll('button[data-btn]:not([data-dpad])')) {
+    const idx = Number(btn.dataset.btn);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= touchButtons.length) continue;
+
+    let activePointerId = null;
+    const press = (e) => {
+      if (activePointerId !== null) return;
+      e.preventDefault();
+      activePointerId = e.pointerId;
+      btn.setPointerCapture?.(e.pointerId);
+      touchButtons[idx] = 1;
+      btn.classList.add('active');
+    };
+    const release = (e) => {
+      if (activePointerId === null || e.pointerId !== activePointerId) return;
+      activePointerId = null;
+      touchButtons[idx] = 0;
+      btn.classList.remove('active');
+    };
+
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('lostpointercapture', release);
+  }
+}
+
+function buildMergedGamepadState(pads) {
+  const deadzonePct = Number(rngDeadzone.value) || 0;
+  const phys = pads[0];
+  const btnCount = Math.max(17, phys?.buttons?.length || 0);
+  const buttons = new Array(btnCount);
+
+  for (let i = 0; i < btnCount; i++) {
+    const pv = phys?.buttons?.[i]?.value ?? 0;
+    const tv = i < touchButtons.length ? touchButtons[i] : 0;
+    buttons[i] = Math.round(Math.max(pv, tv) * 1000) / 1000;
+  }
+
+  const [plx, ply] = phys ? applyRadialDeadzone(phys.axes[0] || 0, phys.axes[1] || 0, deadzonePct) : [0, 0];
+  const [prx, pry] = phys ? applyRadialDeadzone(phys.axes[2] || 0, phys.axes[3] || 0, deadzonePct) : [0, 0];
+  const [tlx, tly] = applyRadialDeadzone(touchAxes[0], touchAxes[1], deadzonePct);
+  const [trx, try_] = applyRadialDeadzone(touchAxes[2], touchAxes[3], deadzonePct);
+
+  const pickAxis = (p, t) => (Math.abs(t) > Math.abs(p) ? t : p);
+  const axes = [
+    pickAxis(plx, tlx),
+    pickAxis(ply, tly),
+    pickAxis(prx, trx),
+    pickAxis(pry, try_),
+  ];
+
+  return { buttons, axes };
+}
+
 function startInputLoop() {
   if (padIntervalId) clearInterval(padIntervalId);
   padIntervalId = setInterval(() => {
     const pads = getActiveGamepads();
     updateGamepadPill(pads);
-    if (pads.length === 0 || pinModal.classList.contains('open')) return;
+    updateTouchControllerVisibility();
+
+    if (pinModal.open) return;
     if (!isChannelOpen(inputChannel) && !isChannelOpen(controlChannel)) return;
 
-    const g = pads[0];
+    const touchVisible = !touchController.hidden;
+    const hasSource = pads.length > 0 || touchVisible;
+    if (!hasSource && !hadGamepadInput) return;
+
+    const { buttons, axes } = buildMergedGamepadState(pads);
+    const hasActivity = hasSource || buttons.some((v) => v > 0) || axes.some((v) => v !== 0);
+    hadGamepadInput = hasActivity;
+
     sendInput({
       type: 'gamepad',
-      buttons: g.buttons.map((b) => Math.round(b.value * 1000) / 1000),
-      axes: g.axes.map((v) => Math.round(v * 1000) / 1000),
+      buttons,
+      axes,
       ts: Math.round(performance.now()),
     });
   }, INPUT_INTERVAL_MS);
 }
 
-// Ana menüde A/X/Y/B kumanda kısayolları ve kol algılama
+// --- Gamepad Menü Uzamsal Navigasyonu (Ana Ekran & Modallar) ---
+function isElementVisible(el) {
+  if (!el) return false;
+  if (typeof el.checkVisibility === 'function') {
+    return el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true });
+  }
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+}
+
+function getNavigationScope() {
+  if (pinModal.open) return pinModal;
+  if (settingsModal.open) return settingsModal;
+  return document.querySelector('.app');
+}
+
+function getSpatialCandidates(scope) {
+  const selector = '.host-card[data-id], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled)';
+  return [...scope.querySelectorAll(selector)].filter((el) => isElementVisible(el));
+}
+
+function findSpatialCandidate(current, candidates, dir) {
+  if (!candidates.length) return null;
+  if (!current || !candidates.includes(current)) {
+    const selected = candidates.find((el) => el.classList.contains('selected'));
+    return selected || candidates[0];
+  }
+
+  const cur = current.getBoundingClientRect();
+  const curCx = cur.left + cur.width / 2;
+  const curCy = cur.top + cur.height / 2;
+  const tol = 4;
+
+  const matching = [];
+  for (const cand of candidates) {
+    if (cand === current) continue;
+    const r = cand.getBoundingClientRect();
+    let gap = 0;
+    let overlaps = false;
+    let perpOffset = 0;
+
+    if (dir === 'right') {
+      if (r.left < cur.right - tol) continue;
+      gap = Math.max(0, r.left - cur.right);
+      overlaps = r.bottom > cur.top && r.top < cur.bottom;
+      perpOffset = Math.abs((r.top + r.height / 2) - curCy);
+    } else if (dir === 'left') {
+      if (r.right > cur.left + tol) continue;
+      gap = Math.max(0, cur.left - r.right);
+      overlaps = r.bottom > cur.top && r.top < cur.bottom;
+      perpOffset = Math.abs((r.top + r.height / 2) - curCy);
+    } else if (dir === 'down') {
+      if (r.top < cur.bottom - tol) continue;
+      gap = Math.max(0, r.top - cur.bottom);
+      overlaps = r.right > cur.left && r.left < cur.right;
+      perpOffset = Math.abs((r.left + r.width / 2) - curCx);
+    } else if (dir === 'up') {
+      if (r.bottom > cur.top + tol) continue;
+      gap = Math.max(0, cur.top - r.bottom);
+      overlaps = r.right > cur.left && r.left < cur.right;
+      perpOffset = Math.abs((r.left + r.width / 2) - curCx);
+    }
+
+    matching.push({ cand, gap, overlaps, perpOffset });
+  }
+
+  if (!matching.length) return null;
+
+  const aligned = matching.filter((m) => m.overlaps);
+  if (aligned.length) {
+    aligned.sort((a, b) => (a.gap - b.gap) || (a.perpOffset - b.perpOffset));
+    return aligned[0].cand;
+  }
+
+  matching.sort((a, b) => (a.gap + 2.5 * a.perpOffset) - (b.gap + 2.5 * b.perpOffset));
+  return matching[0].cand;
+}
+
+function stepRangeInput(rangeEl, deltaSign) {
+  const min = Number(rangeEl.min || 0);
+  const max = Number(rangeEl.max || 100);
+  const step = Number(rangeEl.step || 1);
+  const next = Math.min(max, Math.max(min, Number(rangeEl.value) + deltaSign * step));
+  if (next !== Number(rangeEl.value)) {
+    rangeEl.value = String(next);
+    rangeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    rangeEl.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
+function handleGamepadMenuDirection(dir) {
+  const scope = getNavigationScope();
+  const active = document.activeElement;
+
+  if (settingsModal.open && active) {
+    if (active.getAttribute('role') === 'tab' && (dir === 'left' || dir === 'right')) {
+      const idx = settingsTabs.indexOf(active);
+      if (idx !== -1) {
+        const nextIdx = (idx + (dir === 'right' ? 1 : -1) + settingsTabs.length) % settingsTabs.length;
+        selectSettingsTab(settingsTabs[nextIdx], { focusTab: true });
+        return;
+      }
+    }
+    if (active.matches?.('input[type="range"]') && (dir === 'left' || dir === 'right')) {
+      stepRangeInput(active, dir === 'right' ? 1 : -1);
+      return;
+    }
+  }
+
+  const candidates = getSpatialCandidates(scope);
+  const next = findSpatialCandidate(active, candidates, dir);
+  if (next) {
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
+function readMenuDirection(pad) {
+  const b = pad.buttons;
+  const ax = pad.axes[0] || 0;
+  const ay = pad.axes[1] || 0;
+  if (b[12]?.pressed || ay < -0.55) return 'up';
+  if (b[13]?.pressed || ay > 0.55) return 'down';
+  if (b[14]?.pressed || ax < -0.55) return 'left';
+  if (b[15]?.pressed || ax > 0.55) return 'right';
+  return null;
+}
+
+function activateFocusedMenuElement() {
+  const el = document.activeElement;
+  if (!el || el === document.body) {
+    if (!pinModal.open && !settingsModal.open && !btnPlay.disabled) {
+      startWebRtcSession('stream');
+    }
+    return;
+  }
+
+  if (el.classList.contains('host-card') && el.dataset.id) {
+    if (selectedHostId !== el.dataset.id) {
+      selectedHostId = el.dataset.id;
+      renderHosts();
+      const refreshed = hostShelf.querySelector(`.host-card[data-id="${CSS.escape(selectedHostId)}"]`);
+      refreshed?.focus();
+    } else if (!btnPlay.disabled) {
+      startWebRtcSession('stream');
+    }
+    return;
+  }
+
+  if (el.tagName === 'SELECT') {
+    const nextIdx = (el.selectedIndex + 1) % el.options.length;
+    el.selectedIndex = nextIdx;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
+
+  if (typeof el.click === 'function') {
+    el.click();
+  }
+}
+
 setInterval(() => {
   const pads = getActiveGamepads();
   updateGamepadPill(pads);
   if (streamView.classList.contains('active') || pads.length === 0) {
     prevMenuButtons = [];
+    activeMenuDir = null;
     return;
   }
-  const cur = pads[0].buttons.map((b) => Boolean(b.pressed));
+
+  const pad = pads[0];
+  const now = performance.now();
+  const dir = readMenuDirection(pad);
+  if (dir) {
+    if (dir !== activeMenuDir) {
+      activeMenuDir = dir;
+      menuDirNextAt = now + MENU_REPEAT_INITIAL_MS;
+      handleGamepadMenuDirection(dir);
+    } else if (now >= menuDirNextAt) {
+      menuDirNextAt = now + MENU_REPEAT_STEP_MS;
+      handleGamepadMenuDirection(dir);
+    }
+  } else {
+    activeMenuDir = null;
+  }
+
+  const cur = pad.buttons.map((b) => Boolean(b.pressed));
   const justPressed = (idx) => Boolean(cur[idx] && !prevMenuButtons[idx]);
 
   if (justPressed(1)) {
-    if (pinModal.classList.contains('open')) closePinModal();
-    else if (settingsModal.classList.contains('open')) settingsModal.classList.remove('open');
-  } else if (!pinModal.classList.contains('open') && !settingsModal.classList.contains('open')) {
-    if (justPressed(0) && !btnPlay.disabled) startWebRtcSession('stream');
-    if (justPressed(2)) settingsModal.classList.add('open');
+    if (pinModal.open) closePinModal();
+    else if (settingsModal.open) closeSettingsModal();
+    else if (document.activeElement && document.activeElement !== document.body) {
+      document.activeElement.blur();
+    }
+  } else if (justPressed(0)) {
+    activateFocusedMenuElement();
+  } else if (settingsModal.open && (justPressed(4) || justPressed(5))) {
+    const curTabIdx = settingsTabs.findIndex((t) => t.getAttribute('aria-selected') === 'true');
+    const step = justPressed(5) ? 1 : -1;
+    const nextIdx = (Math.max(0, curTabIdx) + step + settingsTabs.length) % settingsTabs.length;
+    selectSettingsTab(settingsTabs[nextIdx], { focusTab: true });
+  } else if (!pinModal.open && !settingsModal.open) {
+    if (justPressed(2)) openSettingsModal();
     if (justPressed(3)) refreshHosts();
   }
-  prevMenuButtons = cur;
-}, 120);
 
+  prevMenuButtons = cur;
+}, MENU_POLL_INTERVAL_MS);
+
+// --- Klavye & Fare Girişi ---
 function isStreamingInputActive() {
   return (
     streamView.classList.contains('active') &&
     chkKbMouse.checked &&
-    !pinModal.classList.contains('open')
+    !pinModal.open
   );
 }
 
@@ -632,12 +1517,7 @@ function getNormalizedVideoCoords(clientX, clientY) {
   };
 }
 
-// Klavye ve Fare olayları (isteğe bağlı)
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    if (pinModal.classList.contains('open')) { closePinModal(); return; }
-    if (settingsModal.classList.contains('open')) { settingsModal.classList.remove('open'); return; }
-  }
   if (!isStreamingInputActive()) return;
   if (e.repeat) {
     e.preventDefault();
@@ -697,16 +1577,32 @@ function cleanupConnection() {
     }
     remoteStream = null;
   }
+  for (const [, resolver] of pendingPings) {
+    try { resolver(null); } catch {}
+  }
+  pendingPings.clear();
+  hadGamepadInput = false;
+  touchManualOverride = null;
+  resetTouchControllerState();
+
   remoteVideo.srcObject = null;
-  remoteVideo.muted = false;
+  remoteVideo.muted = !chkAudioEnabled.checked;
   audioOverlay.hidden = true;
   streamView.classList.remove('active');
+  updateTouchControllerVisibility();
   updateMuteUi();
 }
 
-window.addEventListener('gamepadconnected', () => updateGamepadPill(getActiveGamepads()));
-window.addEventListener('gamepaddisconnected', () => updateGamepadPill(getActiveGamepads()));
+window.addEventListener('gamepadconnected', () => {
+  updateGamepadPill(getActiveGamepads());
+  updateTouchControllerVisibility();
+});
+window.addEventListener('gamepaddisconnected', () => {
+  updateGamepadPill(getActiveGamepads());
+  updateTouchControllerVisibility();
+});
 
+// --- Olay Dinleyicileri ---
 pinInput.addEventListener('input', () => {
   pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 4);
   pinError.textContent = '';
@@ -736,24 +1632,81 @@ btnPin.addEventListener('click', () => {
   startWebRtcSession('pair');
 });
 btnRefresh.addEventListener('click', refreshHosts);
-btnSettings.addEventListener('click', () => settingsModal.classList.add('open'));
+btnSettings.addEventListener('click', () => openSettingsModal());
 btnClosePin.addEventListener('click', closePinModal);
-document.getElementById('btnCloseSettings').addEventListener('click', () => {
+btnCloseSettings.addEventListener('click', closeSettingsModal);
+btnCloseSettingsX.addEventListener('click', closeSettingsModal);
+settingsModal.addEventListener('close', saveSettings);
+
+// Ayar kontrolleri
+selQuality.addEventListener('change', () => {
+  if (selQuality.value !== 'custom') applyPresetToFields(selQuality.value);
   saveSettings();
-  settingsModal.classList.remove('open');
 });
+for (const customCtrl of [selResolution, selFps]) {
+  customCtrl.addEventListener('change', () => {
+    selQuality.value = 'custom';
+    saveSettings();
+  });
+}
+rngBitrate.addEventListener('input', () => {
+  selQuality.value = 'custom';
+  syncRangeVisual(rngBitrate, valBitrate, ' Mbps');
+  saveSettings();
+});
+
+chkAudioEnabled.addEventListener('change', () => {
+  applyAudioSettings({ sendDc: true });
+  saveSettings();
+});
+rngVolume.addEventListener('input', () => {
+  syncRangeVisual(rngVolume, valVolume, '%');
+  applyAudioSettings({ sendDc: false });
+  saveSettings();
+});
+chkLowLatencyAudio.addEventListener('change', () => {
+  applyReceiverLatencyHints();
+  saveSettings();
+});
+
 chkKbMouse.addEventListener('change', saveSettings);
-selQuality.addEventListener('change', saveSettings);
+rngDeadzone.addEventListener('input', () => {
+  syncRangeVisual(rngDeadzone, valDeadzone, '%');
+  saveSettings();
+});
+chkRumble.addEventListener('change', saveSettings);
+selTouchMode.addEventListener('change', () => {
+  touchManualOverride = null;
+  updateTouchControllerVisibility();
+  saveSettings();
+});
+rngTouchOpacity.addEventListener('input', () => {
+  syncRangeVisual(rngTouchOpacity, valTouchOpacity, '%');
+  applyTouchOpacity();
+  saveSettings();
+});
+
+btnNetworkTest.addEventListener('click', runNetworkTest);
 
 btnUnmuteOverlay.addEventListener('click', unmuteFromUserGesture);
 btnMute.addEventListener('click', () => {
-  if (remoteVideo.muted) {
+  if (remoteVideo.muted || !chkAudioEnabled.checked) {
     unmuteFromUserGesture();
   } else {
+    chkAudioEnabled.checked = false;
     remoteVideo.muted = true;
+    sendControl({ type: 'audio_mute', muted: true });
+    saveSettings();
     updateMuteUi();
   }
 });
+
+btnTouchToggle.addEventListener('click', () => {
+  const currentlyVisible = !touchController.hidden;
+  touchManualOverride = !currentlyVisible;
+  updateTouchControllerVisibility();
+});
+
 btnDisconnect.addEventListener('click', cleanupConnection);
 
 userKeyForm?.addEventListener('submit', (e) => {
@@ -784,6 +1737,7 @@ userKeyForm?.addEventListener('submit', (e) => {
 });
 
 initUserKey();
+initTouchController();
 loadSettings();
 updateMuteUi();
 refreshHosts();

@@ -6,6 +6,44 @@ export const H264_CLOCK_RATE = 90000;
 export const OPUS_CLOCK_RATE = 48000;
 export const OPUS_FRAME_SAMPLES = 960; // 20ms at 48kHz
 
+// Frame duration in ms per RFC 6716 Section 3.1 Opus TOC config (0..31)
+const OPUS_CONFIG_DURATION_MS = [
+  10, 20, 40, 60, // 0..3: SILK NB
+  10, 20, 40, 60, // 4..7: SILK MB
+  10, 20, 40, 60, // 8..11: SILK WB
+  10, 20,         // 12..13: Hybrid SWB
+  10, 20,         // 14..15: Hybrid FB
+  2.5, 5, 10, 20, // 16..19: CELT NB
+  2.5, 5, 10, 20, // 20..23: CELT WB
+  2.5, 5, 10, 20, // 24..27: CELT SWB
+  2.5, 5, 10, 20, // 28..31: CELT FB
+];
+
+/**
+ * Determine the sample count of an encoded Opus packet at `clockRate` (default 48kHz)
+ * by inspecting its RFC 6716 TOC byte. Falls back to `OPUS_FRAME_SAMPLES` (960).
+ */
+export function getOpusFrameSamples(frameInput, clockRate = OPUS_CLOCK_RATE) {
+  const frame = toBuffer(frameInput);
+  if (frame.length === 0) return 0;
+
+  const toc = frame[0];
+  const config = (toc >> 3) & 0x1f;
+  const code = toc & 0x03;
+  const frameMs = OPUS_CONFIG_DURATION_MS[config] ?? 20;
+
+  let frameCount = 1;
+  if (code === 1 || code === 2) {
+    frameCount = 2;
+  } else if (code === 3) {
+    if (frame.length < 2) return OPUS_FRAME_SAMPLES;
+    frameCount = frame[1] & 0x3f;
+    if (frameCount === 0) frameCount = 1;
+  }
+
+  return Math.round((frameMs * frameCount * clockRate) / 1000);
+}
+
 function randomUint16() {
   return crypto.randomBytes(2).readUInt16BE(0);
 }

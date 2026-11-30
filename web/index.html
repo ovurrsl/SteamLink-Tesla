@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Steam Link</title>
-  <link rel="stylesheet" href="./style.css?v=0.3.2" />
+  <link rel="stylesheet" href="./style.css?v=0.4.0" />
 </head>
 <body>
   <div class="app">
@@ -29,12 +29,12 @@
       <div class="status-pills">
         <div class="pill" id="pillNet">Ağ: Hazır</div>
         <div class="pill" id="pillPad">Kol: Bekleniyor</div>
-        <button class="icon-btn" id="btnSettings" title="Ayarlar">⚙</button>
+        <button class="icon-btn" id="btnSettings" type="button" title="Ayarlar" aria-label="Ayarlar">⚙</button>
       </div>
     </header>
 
     <main class="center">
-      <div class="shelf" id="hostShelf">
+      <div class="shelf" id="hostShelf" role="region" aria-label="Bilgisayarlar">
         <div class="host-card">
           <div class="host-icon">🖥️</div>
           <div class="host-name">Bilgisayar Aranıyor...</div>
@@ -43,16 +43,16 @@
       </div>
 
       <div class="actions">
-        <button class="btn-play" id="btnPlay" disabled>Oynamaya Başla</button>
-        <button class="btn-secondary" id="btnPin" disabled>PIN ile Eşleştir</button>
-        <button class="btn-secondary" id="btnRefresh">Yenile</button>
+        <button class="btn-play" id="btnPlay" type="button" disabled>Oynamaya Başla</button>
+        <button class="btn-secondary" id="btnPin" type="button" disabled>PIN ile Eşleştir</button>
+        <button class="btn-secondary" id="btnRefresh" type="button">Yenile</button>
       </div>
 
-      <div class="status-line" id="statusLine"></div>
+      <div class="status-line" id="statusLine" role="status" aria-live="polite"></div>
     </main>
 
     <footer class="hintbar">
-      <div class="hint"><span class="badge a">A</span> Oynamaya Başla</div>
+      <div class="hint"><span class="badge a">A</span> Oynamaya Başla / Seç</div>
       <div class="hint"><span class="badge x">X</span> Ayarlar</div>
       <div class="hint"><span class="badge y">Y</span> Bilgisayarları Yenile</div>
       <div class="hint"><span class="badge b">B</span> Geri / Kapat</div>
@@ -60,9 +60,11 @@
   </div>
 
   <!-- Steam Link 4 Haneli PIN Modalı (DataChannel pin_required / pin_submit / pin_ok / pin_error) -->
-  <div class="modal-backdrop" id="pinModal">
-    <div class="modal">
-      <h3>Bilgisayar Eşleştirme</h3>
+  <dialog class="modal-dialog" id="pinModal" closedby="closerequest" aria-labelledby="pinTitle">
+    <div class="modal-surface">
+      <div class="modal-header">
+        <h1 id="pinTitle">Bilgisayar Eşleştirme</h1>
+      </div>
       <p id="pinMessage">Evdeki bilgisayarınızda Steam penceresinde görünen 4 haneli PIN kodunu girin:</p>
       <div class="pin-box" id="pinDisplay" hidden>----</div>
       <form class="pin-form" id="pinForm" autocomplete="off">
@@ -75,6 +77,7 @@
           maxlength="4"
           placeholder="••••"
           aria-label="4 haneli PIN"
+          autofocus
         />
         <div class="pin-error" id="pinError" role="alert"></div>
         <div class="actions">
@@ -83,29 +86,185 @@
         </div>
       </form>
     </div>
-  </div>
+  </dialog>
 
-  <!-- Ayarlar Modalı -->
-  <div class="modal-backdrop" id="settingsModal">
-    <div class="modal">
-      <h3>Steam Link Ayarları</h3>
-      <div class="setting-row">
-        <span>Klavye ve Fare Girişi</span>
-        <input type="checkbox" id="chkKbMouse" checked />
+  <!-- Steam Link 1.4.9 APK Sekmeli Ayarlar Modalı -->
+  <dialog class="modal-dialog sl-settings-dialog" id="settingsModal" closedby="any" aria-labelledby="settingsTitle">
+    <div class="modal-surface settings-surface">
+      <div class="modal-header">
+        <h1 id="settingsTitle">Steam Link Ayarları</h1>
+        <button class="icon-btn modal-close-x" id="btnCloseSettingsX" type="button" aria-label="Ayarları Kapat">✕</button>
       </div>
-      <div class="setting-row">
-        <span>Görüntü Kalitesi</span>
-        <select id="selQuality">
-          <option value="balanced">Dengeli (1080p / 60 FPS)</option>
-          <option value="fast">Hızlı (720p / 60 FPS)</option>
-          <option value="beautiful">Güzel (1080p / Yüksek Bitrate)</option>
-        </select>
+
+      <div class="settings-tabs">
+        <div class="tablist" id="settingsTablist" role="tablist" aria-label="Steam Link Ayar Sekmeleri">
+          <button type="button" class="tab-btn" role="tab" id="tab-stream" aria-selected="true" tabindex="0" data-tab="stream">Yayın</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-audio" aria-selected="false" tabindex="-1" data-tab="audio">Ses</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-controller" aria-selected="false" tabindex="-1" data-tab="controller">Kontrolcü</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-network" aria-selected="false" tabindex="-1" data-tab="network">Ağ</button>
+        </div>
+
+        <div class="tab-panels">
+          <!-- Sekme 1: Yayın -->
+          <div role="tabpanel" id="panel-stream" aria-labelledby="tab-stream">
+            <div class="tab-panel-body">
+              <div class="setting-row">
+                <label class="setting-label" for="selQuality">
+                  <span>Yayın Ön Ayarı</span>
+                  <small>Hız veya görüntü netliği dengesini seçin</small>
+                </label>
+                <select id="selQuality" class="sl-select">
+                  <option value="fast">Hızlı (720p / 60 FPS)</option>
+                  <option value="balanced">Dengeli (1080p / 60 FPS)</option>
+                  <option value="beautiful">Güzel (1080p / Yüksek Bitrate)</option>
+                  <option value="custom">Özel</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <label class="setting-label" for="selResolution">
+                  <span>Çözünürlük</span>
+                  <small>Hedef akış boyutu</small>
+                </label>
+                <select id="selResolution" class="sl-select">
+                  <option value="1280x720">1280×720 (720p)</option>
+                  <option value="1920x1080">1920×1080 (1080p)</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <label class="setting-label" for="selFps">
+                  <span>Kare Hızı (FPS)</span>
+                  <small>Saniyedeki kare sayısı</small>
+                </label>
+                <select id="selFps" class="sl-select">
+                  <option value="30">30 FPS</option>
+                  <option value="60">60 FPS</option>
+                </select>
+              </div>
+
+              <div class="setting-row setting-row-range">
+                <div class="setting-range-head">
+                  <label class="setting-label" for="rngBitrate">
+                    <span>Bit Hızı Sınırı</span>
+                    <small>Ağ bağlantınıza göre 5–50 Mbps</small>
+                  </label>
+                  <span class="range-value" id="valBitrate">20 Mbps</span>
+                </div>
+                <input type="range" id="rngBitrate" min="5" max="50" step="1" value="20" aria-valuetext="20 Mbps" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Sekme 2: Ses -->
+          <div role="tabpanel" id="panel-audio" aria-labelledby="tab-audio" hidden>
+            <div class="tab-panel-body">
+              <div class="setting-row">
+                <label class="setting-label" for="chkAudioEnabled">
+                  <span>Ses Aktif</span>
+                  <small>Kapatıldığında PC ses RTP gönderimi de durdurulur</small>
+                </label>
+                <input type="checkbox" id="chkAudioEnabled" switch checked />
+              </div>
+
+              <div class="setting-row setting-row-range">
+                <div class="setting-range-head">
+                  <label class="setting-label" for="rngVolume">
+                    <span>Ses Seviyesi</span>
+                    <small>Oynatıcı çıkış düzeyi</small>
+                  </label>
+                  <span class="range-value" id="valVolume">100%</span>
+                </div>
+                <input type="range" id="rngVolume" min="0" max="100" step="1" value="100" aria-valuetext="100%" />
+              </div>
+
+              <div class="setting-row">
+                <label class="setting-label" for="chkLowLatencyAudio">
+                  <span>Düşük Gecikmeli Ses</span>
+                  <small>Opus 48 kHz stereo; jitter tamponunu en aza indirir (playoutDelayHint = 0)</small>
+                </label>
+                <input type="checkbox" id="chkLowLatencyAudio" switch checked />
+              </div>
+            </div>
+          </div>
+
+          <!-- Sekme 3: Kontrolcü -->
+          <div role="tabpanel" id="panel-controller" aria-labelledby="tab-controller" hidden>
+            <div class="tab-panel-body">
+              <div class="setting-row">
+                <label class="setting-label" for="chkKbMouse">
+                  <span>Klavye ve Fare Girişi</span>
+                  <small>Yayın sırasında klavye/fare olaylarını PC'ye ilet</small>
+                </label>
+                <input type="checkbox" id="chkKbMouse" switch checked />
+              </div>
+
+              <div class="setting-row setting-row-range">
+                <div class="setting-range-head">
+                  <label class="setting-label" for="rngDeadzone">
+                    <span>Analog Ölü Bölge</span>
+                    <small>Fiziksel ve dokunmatik çubuk sapmalarını filtreler</small>
+                  </label>
+                  <span class="range-value" id="valDeadzone">8%</span>
+                </div>
+                <input type="range" id="rngDeadzone" min="0" max="30" step="1" value="8" aria-valuetext="8%" />
+              </div>
+
+              <div class="setting-row">
+                <label class="setting-label" for="chkRumble">
+                  <span>Titreşim (Rumble)</span>
+                  <small>Oyundan gelen dual-rumble titreşimlerini oyun koluna aktar</small>
+                </label>
+                <input type="checkbox" id="chkRumble" switch checked />
+              </div>
+
+              <div class="setting-row">
+                <label class="setting-label" for="selTouchMode">
+                  <span>Dokunmatik Kontrolcü</span>
+                  <small>Otomatik mod fiziksel kol bağlandığında gizler</small>
+                </label>
+                <select id="selTouchMode" class="sl-select">
+                  <option value="auto">Otomatik</option>
+                  <option value="on">Her Zaman Açık</option>
+                  <option value="off">Kapalı</option>
+                </select>
+              </div>
+
+              <div class="setting-row setting-row-range">
+                <div class="setting-range-head">
+                  <label class="setting-label" for="rngTouchOpacity">
+                    <span>Dokunmatik Saydamlık</span>
+                    <small>Ekran üstü sanal kontrolcü görünürlüğü</small>
+                  </label>
+                  <span class="range-value" id="valTouchOpacity">65%</span>
+                </div>
+                <input type="range" id="rngTouchOpacity" min="20" max="100" step="5" value="65" aria-valuetext="65%" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Sekme 4: Ağ -->
+          <div role="tabpanel" id="panel-network" aria-labelledby="tab-network" hidden>
+            <div class="tab-panel-body">
+              <p class="net-hint">
+                Hostinger sinyalleşme gecikmesini ve aktif ise WebRTC P2P / DataChannel gecikmesini canlı ölçer.
+              </p>
+              <div class="net-test-actions">
+                <button class="btn-play btn-net-test" id="btnNetworkTest" type="button">Ağ Testini Başlat</button>
+              </div>
+              <div class="net-results" id="networkTestResult" aria-live="polite">
+                <div class="net-placeholder">Sonuçları görmek için ağ testini başlatın.</div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="actions" style="margin-top:18px;">
-        <button class="btn-secondary" id="btnCloseSettings">Tamam</button>
+
+      <div class="modal-footer">
+        <button class="btn-secondary" id="btnCloseSettings" type="button">Tamam</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- Tam Ekran WebRTC Akış Görünümü -->
   <div class="stream-view" id="streamView">
@@ -116,13 +275,69 @@
       </button>
       <div class="audio-overlay-sub">Tarayıcı otomatik sesi engelledi. Devam etmek için dokunun.</div>
     </div>
+
     <div class="stream-hud">
       <span class="stream-stats" id="streamStats">ICE: bekleniyor | RTT: -- | --</span>
+      <button class="btn-hud-icon" id="btnTouchToggle" type="button" title="Dokunmatik Kontrolcüyü Aç / Kapat" aria-label="Dokunmatik Kontrolcüyü Aç / Kapat" aria-pressed="false">🎮</button>
       <button class="btn-hud-mute" id="btnMute" type="button" title="Sesi Aç / Kapat">🔊</button>
       <button class="btn-hud-disconnect" id="btnDisconnect" type="button">Bağlantıyı Kes</button>
     </div>
+
+    <!-- Steam Link Yarı Saydam Çoklu Dokunmatik Sanal Kontrolcü -->
+    <div class="touch-controller" id="touchController" role="group" aria-label="Dokunmatik Oyun Kumandası" hidden>
+      <!-- Üst Omuz & Tetik Düğmeleri + Menü Düğmeleri -->
+      <div class="tc-top-row">
+        <div class="tc-shoulder-group">
+          <button type="button" class="tc-pill tc-trigger" data-btn="6" aria-label="LT">LT</button>
+          <button type="button" class="tc-pill tc-bumper" data-btn="4" aria-label="LB">LB</button>
+        </div>
+        <div class="tc-system-group">
+          <button type="button" class="tc-sys-btn" data-btn="8" aria-label="Select">⧉</button>
+          <button type="button" class="tc-sys-btn tc-guide" data-btn="16" aria-label="Steam Rehber">S</button>
+          <button type="button" class="tc-sys-btn" data-btn="9" aria-label="Start">☰</button>
+        </div>
+        <div class="tc-shoulder-group">
+          <button type="button" class="tc-pill tc-bumper" data-btn="5" aria-label="RB">RB</button>
+          <button type="button" class="tc-pill tc-trigger" data-btn="7" aria-label="RT">RT</button>
+        </div>
+      </div>
+
+      <!-- Alt Sol & Sağ Kontrol Kümeleri -->
+      <div class="tc-bottom-row">
+        <div class="tc-cluster tc-left-cluster">
+          <div class="tc-stick-wrap">
+            <div class="tc-stick-base" id="touchStickLeft" data-stick="left" aria-label="Sol Analog Çubuk">
+              <div class="tc-stick-nub"></div>
+            </div>
+            <button type="button" class="tc-l3r3" data-btn="10" aria-label="L3">L3</button>
+          </div>
+          <div class="tc-dpad" id="touchDpad" aria-label="Yön Tuşları">
+            <button type="button" class="tc-dpad-btn tc-up" data-dpad="up" data-btn="12" aria-label="Yukarı">▲</button>
+            <button type="button" class="tc-dpad-btn tc-left" data-dpad="left" data-btn="14" aria-label="Sol">◀</button>
+            <div class="tc-dpad-center" aria-hidden="true"></div>
+            <button type="button" class="tc-dpad-btn tc-right" data-dpad="right" data-btn="15" aria-label="Sağ">▶</button>
+            <button type="button" class="tc-dpad-btn tc-down" data-dpad="down" data-btn="13" aria-label="Aşağı">▼</button>
+          </div>
+        </div>
+
+        <div class="tc-cluster tc-right-cluster">
+          <div class="tc-stick-wrap">
+            <div class="tc-stick-base" id="touchStickRight" data-stick="right" aria-label="Sağ Analog Çubuk">
+              <div class="tc-stick-nub"></div>
+            </div>
+            <button type="button" class="tc-l3r3" data-btn="11" aria-label="R3">R3</button>
+          </div>
+          <div class="tc-abxy" aria-label="Aksiyon Tuşları">
+            <button type="button" class="tc-face tc-y" data-btn="3" aria-label="Y">Y</button>
+            <button type="button" class="tc-face tc-x" data-btn="2" aria-label="X">X</button>
+            <button type="button" class="tc-face tc-b" data-btn="1" aria-label="B">B</button>
+            <button type="button" class="tc-face tc-a" data-btn="0" aria-label="A">A</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <script type="module" src="./app.js?v=0.3.2"></script>
+  <script type="module" src="./app.js?v=0.4.0"></script>
 </body>
 </html>

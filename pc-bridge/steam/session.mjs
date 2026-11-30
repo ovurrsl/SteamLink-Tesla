@@ -287,6 +287,12 @@ export function splitAnnexBNals(annexB) {
 
 /**
  * Pack a 56-byte IHS_HIDStateSDL Generic Gamepad wire report (version 3).
+ * Compatible with 48-byte and 56-byte Steam RemoteHID Generic RAW layouts:
+ * - bytes 0..11: LX, LY, RX, RY, LT, RT (int16LE)
+ * - bytes 12..15: flags (uint32LE = 0)
+ * - bytes 16..19: SDL_GamepadButton bitmask (uint32LE; bits 0..15 cover all 16 buttons + Guide [16])
+ * - byte 27: Generic RAW V3 version byte (3)
+ *
  * Accepts either Web Gamepad API shape ({ buttons: [...], axes: [...] })
  * or explicit mask/axes ({ buttonsMask, leftX, leftY, rightX, rightY, leftTrigger, rightTrigger }).
  */
@@ -300,7 +306,7 @@ export function packGamepadHidReport(input) {
   let rt = 0;
   let mask = 0;
 
-  const clampI16 = (v) => Math.max(-32768, Math.min(32767, Math.round(v)));
+  const clampI16 = (v) => Math.max(-32768, Math.min(32767, Math.round(Number(v) || 0)));
   const axisToI16 = (v) => clampI16((Number(v) || 0) * 32767);
   const trigToI16 = (v) => Math.max(0, Math.min(32767, Math.round((Number(v) || 0) * 32767)));
 
@@ -309,27 +315,29 @@ export function packGamepadHidReport(input) {
     ly = axisToI16(input.axes[1]);
     rx = axisToI16(input.axes[2]);
     ry = axisToI16(input.axes[3]);
-    if (input.axes.length > 4) lt = trigToI16((input.axes[4] + 1) / 2);
-    if (input.axes.length > 5) rt = trigToI16((input.axes[5] + 1) / 2);
+    if (input.axes.length > 4) lt = trigToI16((Number(input.axes[4]) + 1) / 2);
+    if (input.axes.length > 5) rt = trigToI16((Number(input.axes[5]) + 1) / 2);
   } else {
     if (input?.leftX !== undefined) lx = clampI16(input.leftX);
     if (input?.leftY !== undefined) ly = clampI16(input.leftY);
     if (input?.rightX !== undefined) rx = clampI16(input.rightX);
     if (input?.rightY !== undefined) ry = clampI16(input.rightY);
-    if (input?.leftTrigger !== undefined) lt = clampI16(input.leftTrigger);
-    if (input?.rightTrigger !== undefined) rt = clampI16(input.rightTrigger);
+    if (input?.leftTrigger !== undefined) lt = Math.max(0, clampI16(input.leftTrigger));
+    if (input?.rightTrigger !== undefined) rt = Math.max(0, clampI16(input.rightTrigger));
   }
 
   if (Array.isArray(input?.buttons)) {
     const b = input.buttons;
     const pressed = (idx) => {
       const item = b[idx];
+      if (typeof item === 'boolean') return item;
       if (typeof item === 'number') return item > 0.5;
       if (item && typeof item === 'object') return Boolean(item.pressed || item.value > 0.5);
       return false;
     };
     const btnVal = (idx) => {
       const item = b[idx];
+      if (typeof item === 'boolean') return item ? 1 : 0;
       if (typeof item === 'number') return item;
       if (item && typeof item === 'object') return Number(item.value ?? (item.pressed ? 1 : 0));
       return 0;
@@ -341,7 +349,7 @@ export function packGamepadHidReport(input) {
       [2, 2],   // X / West
       [3, 3],   // Y / North
       [8, 4],   // Back / Select
-      [16, 5],  // Guide / Home
+      [16, 5],  // Guide / Steam Home
       [9, 6],   // Start
       [10, 7],  // L3
       [11, 8],  // R3
@@ -351,12 +359,19 @@ export function packGamepadHidReport(input) {
       [13, 12], // DPad Down
       [14, 13], // DPad Left
       [15, 14], // DPad Right
+      [17, 15], // Misc1 / Touchpad Click
     ];
     for (const [w3cIdx, sdlBit] of map) {
       if (pressed(w3cIdx)) mask |= 1 << sdlBit;
     }
-    if (b[6] !== undefined) lt = trigToI16(btnVal(6));
-    if (b[7] !== undefined) rt = trigToI16(btnVal(7));
+    if (b[6] !== undefined) {
+      const btnLt = trigToI16(btnVal(6));
+      lt = Array.isArray(input?.axes) && input.axes.length > 4 ? Math.max(lt, btnLt) : btnLt;
+    }
+    if (b[7] !== undefined) {
+      const btnRt = trigToI16(btnVal(7));
+      rt = Array.isArray(input?.axes) && input.axes.length > 5 ? Math.max(rt, btnRt) : btnRt;
+    }
   } else if (typeof input?.buttonsMask === 'number') {
     mask = input.buttonsMask >>> 0;
   } else if (typeof input?.buttons === 'number') {
@@ -370,9 +385,104 @@ export function packGamepadHidReport(input) {
   buf.writeInt16LE(lt, 8);
   buf.writeInt16LE(rt, 10);
   buf.writeUInt32LE(0, 12); // flags
-  buf.writeUInt16LE(mask & 0xffff, 16);
+  buf.writeUInt32LE(mask >>> 0, 16);
   buf[27] = 3; // Generic RAW V2/V3 version byte
   return buf;
+}
+
+/**
+ * Parse a Steam RemoteHID output / feature report buffer for controller rumble parameters.
+ * Supports Xbox 360 XUSB (8B / 6B), Xbox One GIP (0x09), DualShock 4 (0x05),
+ * Steam Generic HID 16-bit rumble reports, and Steam Controller 0x8F haptic reports.
+ * @param {Buffer|Uint8Array} data
+ * @returns {{ strong: number, weak: number, durationMs: number } | null}
+ */
+export function parseHidRumbleReport(data) {
+  if (!data || data.length === 0) return null;
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  const clamp01 = (v) => Math.max(0, Math.min(1, Math.round(v * 10000) / 10000));
+
+  // Xbox 360 wired output report:
+  // 8-byte XUSB: [0x00, 0x08, 0x00, leftStrong(0..255), rightWeak(0..255), 0x00, 0x00, 0x00]
+  // 6-byte variant: [0x00, 0x06, 0x00, leftStrong(0..255), 0x00|rightWeak, rightWeak|0x00]
+  if (buf.length >= 6 && buf[0] === 0x00 && (buf[1] === 0x08 || buf[1] === 0x06)) {
+    const strong = buf[3] / 255;
+    const weak = buf[1] === 0x08
+      ? buf[4] / 255
+      : ((buf[4] > 0 && buf[5] === 0) ? buf[4] : buf[5]) / 255;
+    return { strong: clamp01(strong), weak: clamp01(weak), durationMs: 200 };
+  }
+
+  // Xbox One GIP rumble: [0x09, 0x00, ..., strong(0..100), weak(0..100), duration_10ms, ...]
+  if (buf[0] === 0x09 && buf.length >= 11) {
+    return {
+      strong: clamp01(buf[8] / 100),
+      weak: clamp01(buf[9] / 100),
+      durationMs: Math.max(0, (buf[10] || 20) * 10),
+    };
+  }
+
+  // DualShock 4 USB/BT rumble output report (0x05, length >= 31, rumble flag bit 0x01)
+  if (buf[0] === 0x05 && buf.length >= 31 && (buf[1] & 0x01) !== 0) {
+    return {
+      strong: clamp01(buf[5] / 255),
+      weak: clamp01(buf[4] / 255),
+      durationMs: 200,
+    };
+  }
+
+  // Steam Generic HID 16-bit rumble:
+  // 7-byte [reportId, strong_u16LE, weak_u16LE, durationMs_u16LE]
+  if (buf.length === 7 && (buf[0] === 0x01 || buf[0] === 0x05 || buf[0] === 0x06 || buf[0] === 0x07)) {
+    return {
+      strong: clamp01(buf.readUInt16LE(1) / 65535),
+      weak: clamp01(buf.readUInt16LE(3) / 65535),
+      durationMs: buf.readUInt16LE(5) || 200,
+    };
+  }
+
+  // 5-byte [reportId, strong_u16LE, weak_u16LE]
+  if (buf.length === 5 && (buf[0] === 0x00 || buf[0] === 0x01 || buf[0] === 0x05 || buf[0] === 0x06 || buf[0] === 0x07)) {
+    return {
+      strong: clamp01(buf.readUInt16LE(1) / 65535),
+      weak: clamp01(buf.readUInt16LE(3) / 65535),
+      durationMs: 200,
+    };
+  }
+
+  // 4-byte raw [strong_u16LE, weak_u16LE]
+  if (buf.length === 4) {
+    return {
+      strong: clamp01(buf.readUInt16LE(0) / 65535),
+      weak: clamp01(buf.readUInt16LE(2) / 65535),
+      durationMs: 200,
+    };
+  }
+
+  // Steam Controller 0x8F haptic pulse: [0x8f, 0x07, side(0=right/weak,1=left/strong), amplitude_u16LE, period_u16LE, count_u16LE]
+  if (buf[0] === 0x8f && buf.length >= 8) {
+    const side = buf[2];
+    const amp = clamp01(buf.readUInt16LE(3) / 65535);
+    const period = buf.readUInt16LE(5);
+    const count = buf.length >= 9 ? buf.readUInt16LE(7) : 1;
+    const durationMs = period > 0 && count > 0 ? Math.min(2000, Math.max(20, Math.round((period * count) / 1000))) : 200;
+    return {
+      strong: side === 1 ? amp : 0,
+      weak: side === 0 ? amp : 0,
+      durationMs,
+    };
+  }
+
+  // Compact 2-3 byte [strong_u8, weak_u8 (, duration_10ms)]
+  if (buf.length === 2 || buf.length === 3) {
+    return {
+      strong: clamp01(buf[0] / 255),
+      weak: clamp01(buf[1] / 255),
+      durationMs: buf.length === 3 && buf[2] > 0 ? buf[2] * 10 : 200,
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -642,6 +752,7 @@ export function requestStream(options) {
  * - 'video' ({ frameId, timestamp, isKeyFrame, data: Buffer, nals: Buffer[] })
  * - 'nal' ({ frameId, timestamp, isKeyFrame, isLastInFrame, data: Buffer, nalType: number })
  * - 'audio' ({ frameId, timestamp, codec, frequency, channels, data: Buffer })
+ * - 'rumble' ({ strong, weak, durationMs })
  * - 'videoStopped' ()
  * - 'audioStopped' ()
  * - 'error' (Error)
@@ -1452,9 +1563,14 @@ export class SteamSession extends EventEmitter {
       case EStreamControlMessage.k_EStreamControlNegotiationInit: {
         if (this.state !== 'negotiating') return;
         const init = decodeMessage(CNegotiationInitMsg, payload);
+        const supportedAudio = Array.isArray(init.supported_audio_codecs) ? init.supported_audio_codecs : [];
+        const selectedAudioCodec =
+          supportedAudio.length === 0 || supportedAudio.includes(EStreamAudioCodec.k_EStreamAudioCodecOpus)
+            ? EStreamAudioCodec.k_EStreamAudioCodecOpus
+            : supportedAudio[0];
         const config = {
           reliable_data: Boolean(init.reliable_data),
-          selected_audio_codec: EStreamAudioCodec.k_EStreamAudioCodecOpus,
+          selected_audio_codec: selectedAudioCodec,
           selected_video_codec: EStreamVideoCodec.k_EStreamVideoCodecH264,
           enable_remote_hid: Boolean(init.supports_remote_hid ?? true),
           enable_touch_input: false,
@@ -1472,7 +1588,7 @@ export class SteamSession extends EventEmitter {
               desired_resolution_y: this.height,
               desired_framerate_numerator: this.framerate,
               desired_framerate_denominator: 1,
-              desired_bitrate_kbps: -1,
+              desired_bitrate_kbps: this.maxBitrateKbps > 0 ? this.maxBitrateKbps : -1,
               enable_hardware_decoding: true,
               enable_performance_overlay: false,
               enable_video_streaming: true,
@@ -1567,6 +1683,18 @@ export class SteamSession extends EventEmitter {
           channels: msg.channels ?? 2,
           codecData: msg.codec_data ?? Buffer.alloc(0),
         };
+        const audioCodecNames = {
+          [EStreamAudioCodec.k_EStreamAudioCodecNone]: 'None',
+          [EStreamAudioCodec.k_EStreamAudioCodecRaw]: 'Raw',
+          [EStreamAudioCodec.k_EStreamAudioCodecVorbis]: 'Vorbis',
+          [EStreamAudioCodec.k_EStreamAudioCodecOpus]: 'Opus',
+          [EStreamAudioCodec.k_EStreamAudioCodecMP3]: 'MP3',
+          [EStreamAudioCodec.k_EStreamAudioCodecAAC]: 'AAC',
+        };
+        const codecLabel = audioCodecNames[this.audioConfig.codec] ?? String(this.audioConfig.codec);
+        console.log(
+          `[steam] Ses kanalı: codec=${codecLabel}, frequency=${this.audioConfig.frequency}, channels=${this.audioConfig.channels}`,
+        );
         this.emit('audioConfig', this.audioConfig);
         break;
       }
@@ -1692,7 +1820,28 @@ export class SteamSession extends EventEmitter {
       this._sendHidFullReport();
     } else if (cmd.device_request_full_report) {
       this._sendHidFullReport();
-    } else if (cmd.device_send_feature_report || cmd.device_write || cmd.device_read) {
+    } else if (cmd.device_set_rumble) {
+      const r = cmd.device_set_rumble;
+      const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+      this.emit('rumble', {
+        strong: clamp01(r.strong ?? r.left_motor ?? r.low_frequency_rumble ?? 0),
+        weak: clamp01(r.weak ?? r.right_motor ?? r.high_frequency_rumble ?? 0),
+        durationMs: Math.max(0, Number(r.durationMs ?? r.duration_ms ?? r.duration ?? 200) || 0),
+      });
+      sendResponse(0);
+    } else if (cmd.device_write) {
+      const rumble = parseHidRumbleReport(cmd.device_write.data);
+      if (rumble) {
+        this.emit('rumble', rumble);
+      }
+      sendResponse(0);
+    } else if (cmd.device_send_feature_report) {
+      const rumble = parseHidRumbleReport(cmd.device_send_feature_report.data);
+      if (rumble) {
+        this.emit('rumble', rumble);
+      }
+      sendResponse(0);
+    } else if (cmd.device_read) {
       sendResponse(0);
     }
   }

@@ -18,7 +18,7 @@ import {
   useH264,
   useOPUS,
 } from 'werift';
-import { H264RtpPacketizer, OpusRtpPacketizer, splitAnnexBNals } from './rtp.mjs';
+import { H264RtpPacketizer, OpusRtpPacketizer, getOpusFrameSamples, splitAnnexBNals } from './rtp.mjs';
 import { discoverLocalSteam } from './steam/discovery.mjs';
 import { DEFAULT_AUTH_PATH, getHostAuth, pairDevice, removeHostAuth } from './steam/auth.mjs';
 import { ERemoteDeviceStreamingResult } from './steam/proto.mjs';
@@ -43,8 +43,26 @@ export const QUALITY_PRESETS = {
   beautiful: { width: 1920, height: 1080, framerate: 60, maxBitrateKbps: 35000 },
 };
 
+const CUSTOM_QUALITY_RE = /^(\d{3,4})x(\d{3,4})@(\d{2,3}):(\d{3,5})$/i;
+
 export function resolveQualityPreset(quality) {
-  return QUALITY_PRESETS[quality] ?? QUALITY_PRESETS.balanced;
+  if (typeof quality === 'string') {
+    const trimmed = quality.trim();
+    if (QUALITY_PRESETS[trimmed]) {
+      return QUALITY_PRESETS[trimmed];
+    }
+    const match = CUSTOM_QUALITY_RE.exec(trimmed);
+    if (match) {
+      const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+      return {
+        width: clamp(Number.parseInt(match[1], 10), 640, 3840),
+        height: clamp(Number.parseInt(match[2], 10), 360, 2160),
+        framerate: clamp(Number.parseInt(match[3], 10), 15, 120),
+        maxBitrateKbps: clamp(Number.parseInt(match[4], 10), 1000, 50000),
+      };
+    }
+  }
+  return QUALITY_PRESETS.balanced;
 }
 
 export function createRtcPeerConnection(options = {}) {
@@ -53,7 +71,7 @@ export function createRtcPeerConnection(options = {}) {
     iceServers,
     codecs: {
       video: [useH264()],
-      audio: [useOPUS()],
+      audio: [useOPUS({ parameters: 'minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1' })],
     },
   });
 }
@@ -174,6 +192,10 @@ export function createBridgeSession(options = {}) {
   let streamStartMs = 0;
   let lastVideoTs = -1;
   let sentCodecData = false;
+  let audioMuted = false;
+  let isFirstAudioPacket = true;
+  let lastAudioSteamTs = null;
+  let lastAudioRtpTs = null;
 
   const sendControl = (obj) => {
     const payload = JSON.stringify(obj);
@@ -205,10 +227,29 @@ export function createBridgeSession(options = {}) {
     }
   };
 
-  const emitOpusFrame = (audioData) => {
-    if (cleanedUp || audioTrack.stopped) return;
-    const pkt = opusPacketizer.packetizeFrame(audioData);
+  const emitOpusFrame = (audioData, steamTsUs, frequency = 48000) => {
+    if (cleanedUp || audioTrack.stopped || audioMuted) return;
+    const samples = getOpusFrameSamples(audioData, opusPacketizer.clockRate) || opusPacketizer.samplesPerFrame;
+    let explicitTs;
+    if (typeof steamTsUs === 'number' && lastAudioSteamTs !== null && lastAudioRtpTs !== null) {
+      const deltaUs = (steamTsUs - lastAudioSteamTs) >>> 0;
+      if (deltaUs > 0 && deltaUs <= 500_000) {
+        const clock = frequency || opusPacketizer.clockRate;
+        explicitTs = (lastAudioRtpTs + Math.round((deltaUs * clock) / 1_000_000)) >>> 0;
+      }
+    }
+    const marker = isFirstAudioPacket;
+    const pkt = opusPacketizer.packetizeFrame(audioData, {
+      timestamp: explicitTs,
+      samples,
+      marker,
+    });
     if (pkt) {
+      isFirstAudioPacket = false;
+      if (typeof steamTsUs === 'number') {
+        lastAudioSteamTs = steamTsUs >>> 0;
+      }
+      lastAudioRtpTs = pkt.header.timestamp;
       audioTrack.writeRtp(pkt);
     }
   };
@@ -226,6 +267,9 @@ export function createBridgeSession(options = {}) {
     streamStartMs = performance.now();
     lastVideoTs = -1;
     sentCodecData = false;
+    isFirstAudioPacket = true;
+    lastAudioSteamTs = null;
+    lastAudioRtpTs = null;
 
     session.on('videoConfig', (cfg) => {
       if (!sentCodecData && cfg?.codecData && cfg.codecData.length > 0) {
@@ -252,12 +296,21 @@ export function createBridgeSession(options = {}) {
       emitH264Frame(data);
     });
 
-    session.on('audio', ({ data }) => {
+    session.on('audio', ({ data, timestamp, frequency }) => {
       if (!firstAudioLogged) {
         firstAudioLogged = true;
         console.log(`[steam] İlk Opus ses karesi alındı (${data?.length || 0} bayt) -> WebRTC RTP aktarılıyor`);
       }
-      emitOpusFrame(data);
+      emitOpusFrame(data, timestamp, frequency);
+    });
+
+    session.on('rumble', ({ strong = 0, weak = 0, durationMs = 200 } = {}) => {
+      sendControl({
+        type: 'rumble',
+        strong,
+        weak,
+        durationMs,
+      });
     });
 
     session.on('error', (err) => {
@@ -401,7 +454,7 @@ export function createBridgeSession(options = {}) {
     }
   };
 
-  const handleChannelMessage = (raw) => {
+  const handleChannelMessage = (raw, sourceChannel = null) => {
     let msg;
     try {
       const text = typeof raw === 'string' ? raw : raw.toString('utf8');
@@ -410,6 +463,26 @@ export function createBridgeSession(options = {}) {
       return;
     }
     if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'ping') {
+      const pong = { type: 'pong', ts: msg.ts };
+      if (sourceChannel && sourceChannel.readyState === 'open') {
+        sourceChannel.send(JSON.stringify(pong));
+      } else {
+        sendControl(pong);
+      }
+      return;
+    }
+
+    if (msg.type === 'audio_mute') {
+      const nextMuted = Boolean(msg.muted);
+      if (audioMuted && !nextMuted) {
+        isFirstAudioPacket = true;
+        lastAudioSteamTs = null;
+      }
+      audioMuted = nextMuted;
+      return;
+    }
 
     if (msg.type === 'pin_submit') {
       void handlePinSubmit(msg.pin);
@@ -450,7 +523,7 @@ export function createBridgeSession(options = {}) {
       onOpen();
     }
 
-    ch.onMessage.subscribe(handleChannelMessage);
+    ch.onMessage.subscribe((raw) => handleChannelMessage(raw, ch));
   };
 
   const cleanup = (reason = 'session_cleanup') => {
@@ -517,6 +590,9 @@ export function createBridgeSession(options = {}) {
     },
     get inputChannel() {
       return inputChannel;
+    },
+    get audioMuted() {
+      return audioMuted;
     },
     sendControl,
     cleanup,
