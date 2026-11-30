@@ -16,7 +16,7 @@ import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } from 'werif
 
 const args = process.argv.slice(2);
 const serverIdx = args.indexOf('--server');
-const SERVER_URL = (serverIdx >= 0 ? args[serverIdx + 1] : process.env.STEAMLINK_SERVER || 'http://localhost:3000').replace(/\/$/, '');
+const SERVER_URL = (serverIdx >= 0 ? args[serverIdx + 1] : process.env.STEAMLINK_SERVER || 'https://breezy-dodgerblue-rabbit-18.hostingersite.com').replace(/\/$/, '');
 const HOST_NAME = os.hostname();
 const HOST_ID = crypto.createHash('sha256').update(HOST_NAME).digest('hex').slice(0, 16);
 

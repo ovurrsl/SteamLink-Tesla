@@ -1,0 +1,310 @@
+/* Steam Link 1.4.9 APK / Big Picture Tasarım Dili */
+:root {
+  --bg-top: #1f334a;
+  --bg-mid: #162230;
+  --bg-bot: #0c121a;
+  --panel: rgba(25, 38, 54, 0.88);
+  --panel-border: rgba(102, 192, 244, 0.22);
+  --steam-blue: #1a9fff;
+  --steam-cyan: #66c0f4;
+  --steam-green: #5ba32b;
+  --steam-green-hi: #73c73a;
+  --text: #eef4fa;
+  --muted: #8fa3b8;
+}
+
+* { box-sizing: border-box; user-select: none; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  color: var(--text);
+  background: radial-gradient(ellipse at 50% 15%, var(--bg-top) 0%, var(--bg-mid) 45%, var(--bg-bot) 100%);
+  overflow: hidden;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Üst Bar (Steam Link APK tarzı) */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 28px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+.brand-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--steam-cyan), #1162a3);
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 16px;
+  box-shadow: 0 0 18px rgba(26, 159, 255, 0.45);
+}
+
+.status-pills {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(14, 22, 32, 0.72);
+  border: 1px solid var(--panel-border);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.pill.ok { color: #a7f37a; border-color: rgba(115, 199, 58, 0.45); }
+
+.icon-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--panel-border);
+  background: rgba(25, 38, 54, 0.85);
+  color: var(--text);
+  font-size: 18px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s, border-color 0.12s, background 0.12s;
+}
+.icon-btn:hover, .icon-btn:focus-visible {
+  border-color: #fff;
+  background: rgba(45, 72, 102, 0.95);
+  transform: scale(1.06);
+  outline: none;
+}
+
+/* Orta Ana Alan (Steam Link Bilgisayar Rafı + Oynamaya Başla) */
+.center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  padding: 0 24px 16px;
+}
+
+.shelf {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 980px;
+}
+
+.host-card {
+  width: 240px;
+  padding: 20px 18px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 2px solid transparent;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.host-card:hover { transform: translateY(-3px); border-color: rgba(102, 192, 244, 0.55); }
+.host-card.selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(26, 159, 255, 0.45), 0 16px 36px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(180deg, rgba(35, 58, 84, 0.96), rgba(20, 32, 46, 0.96));
+}
+
+.host-icon {
+  font-size: 46px;
+  margin-bottom: 10px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.4));
+}
+
+.host-name {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.host-meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+.host-meta.ready { color: #8fe85c; font-weight: 600; }
+
+.actions {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.btn-play {
+  min-width: 290px;
+  padding: 16px 34px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #fff;
+  cursor: pointer;
+  background: linear-gradient(90deg, #1e88e5 0%, #1a9fff 50%, #34b3ff 100%);
+  box-shadow: 0 8px 24px rgba(26, 159, 255, 0.4);
+  transition: transform 0.12s, filter 0.12s;
+}
+.btn-play:hover:not(:disabled) { transform: scale(1.03); filter: brightness(1.1); }
+.btn-play:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.btn-secondary {
+  padding: 16px 22px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: rgba(25, 38, 54, 0.85);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-secondary:hover { border-color: #fff; background: rgba(42, 65, 92, 0.95); }
+
+.status-line {
+  min-height: 22px;
+  font-size: 14px;
+  color: var(--steam-cyan);
+  text-align: center;
+}
+
+/* Alt Kontrolcü İpucu Çubuğu (Steam Link APK tarzı) */
+.hintbar {
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+  padding: 12px 20px;
+  background: rgba(8, 13, 19, 0.82);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hint { display: flex; align-items: center; gap: 8px; }
+.badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 12px;
+  color: #0b1118;
+}
+.badge.a { background: #74d14c; }
+.badge.b { background: #e85d5d; }
+.badge.x { background: #4ea8f5; }
+.badge.y { background: #f2c94c; }
+
+/* Modal (PIN Eşleştirme & Ayarlar) */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 9, 14, 0.82);
+  display: none;
+  place-items: center;
+  z-index: 20;
+}
+.modal-backdrop.open { display: grid; }
+
+.modal {
+  width: min(460px, 92vw);
+  background: #172332;
+  border: 1px solid rgba(102, 192, 244, 0.35);
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.modal h3 { margin: 0 0 12px; font-size: 20px; }
+.modal p { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+
+.pin-box {
+  font-size: 46px;
+  font-weight: 800;
+  letter-spacing: 16px;
+  text-align: center;
+  padding: 18px;
+  margin: 14px 0 18px;
+  border-radius: 8px;
+  background: #0d151f;
+  color: var(--steam-cyan);
+  border: 1px solid var(--panel-border);
+}
+
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 15px;
+}
+
+/* Tam Ekran Oyun Akışı Görünümü */
+.stream-view {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  display: none;
+  z-index: 30;
+}
+.stream-view.active { display: block; }
+.stream-view video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.stream-hud {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: rgba(10, 15, 22, 0.72);
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.stream-hud button {
+  background: #c93c37;
+  color: #fff;
+  border: 0;
+  border-radius: 5px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
