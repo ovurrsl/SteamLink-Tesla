@@ -177,5 +177,7 @@ Bunun üzerine:
    - `tools/hostinger_probe/probe.php` (PHP planlar için port 19302 STUN UDP + Steam CM + SSE tamponlama testi)
    - `tools/hostinger_probe/probe_node.mjs` (Business/Cloud Node.js planlar için kalıcı süreç + kalıcı `dgram` UDP + SSE tamponlama testi)
    - Kullanıcı bu testi kendi Hostinger hesabında çalıştırıp sonucu paylaşınca H1'in yaşayıp yaşamadığı 30 saniyede kesinleşecek.
+4. **Ek kullanıcı kararı:** Kullanıcı **telefon köprüsünü (Yöntem 11 / H2) de reddetti** (*"telefon da sokma araya"*). Artık kesin ve tam liste: **VPS yok, PC'de yalnız Steam, ek cihaz yok, Cloudflare/3. parti servis yok, telefon yok.** Geriye yalnızca **H1 (saf Hostinger Node.js — probe testine bağlı)** ve **H3 (§6 Chrome IWA — yalnız masaüstü Chrome)** kaldı.
+
 
 
