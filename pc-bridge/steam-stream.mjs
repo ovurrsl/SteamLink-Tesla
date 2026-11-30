@@ -35,8 +35,10 @@ export function requestSteamStream({ maxWidth = 1920, maxHeight = 1080 } = {}) {
   }
 
   const deviceId = BigInt(creds.deviceId);
-  const deviceToken = Buffer.from(creds.deviceToken, 'hex');
   const secretKey = Buffer.from(creds.secretKey, 'hex');
+  const idBuf = Buffer.alloc(8);
+  idBuf.writeBigUInt64LE(deviceId, 0);
+  const deviceToken = steamSymmetricEncrypt(idBuf, secretKey);
   const requestId = crypto.randomInt(1, 0x7fffffff);
 
   return new Promise((resolve, reject) => {
@@ -62,7 +64,7 @@ export function requestSteamStream({ maxWidth = 1920, maxHeight = 1080 } = {}) {
         pbVarint(3, maxHeight),
         pbVarint(4, 2),                // audio_channel_count = 2
         pbVarint(6, 1),                // stream_desktop = true
-        pbBytes(7, deviceToken),       // device_token
+        pbBytes(7, deviceToken),       // device_token = SymmetricEncrypt(u64le(deviceId), secretKey)
         pbBytes(8, Buffer.alloc(0)),   // pin = "" (has_pin = true)
         pbVarint(9, 1),                // enable_video_streaming = true
         pbVarint(10, 1),               // enable_audio_streaming = true
@@ -108,7 +110,7 @@ export function requestSteamStream({ maxWidth = 1920, maxHeight = 1080 } = {}) {
       if (p.msgType === 6) {
         const result = Number(p.body[2] ?? -1);
         console.log(`[steam-stream] StreamingResponse geldi: result=${result}, port=${p.body[3] ?? 0}`);
-        if (result === 1) return; // InProgress
+        if (result === 5) return; // k_ERemoteDeviceStreamingInProgress = 5
         if (result !== 0) {
           return finish(new Error(`Steam akış başlatma hatası (kod=${result})`));
         }

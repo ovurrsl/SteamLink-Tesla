@@ -245,9 +245,12 @@ export function startSteamPinPairing({ deviceName = 'SteamLink-Tesla', onProgres
         finalSecret = derived;
       }
 
+      const idBuf = Buffer.alloc(8);
+      idBuf.writeBigUInt64LE(deviceId, 0);
+      const finalDeviceToken = steamSymmetricEncrypt(idBuf, finalSecret);
       const creds = {
         deviceId: deviceId.toString(),
-        deviceToken: deviceToken.toString('hex'),
+        deviceToken: finalDeviceToken.toString('hex'),
         secretKey: finalSecret.toString('hex'),
         steamId,
         pairedAt: new Date().toISOString(),
