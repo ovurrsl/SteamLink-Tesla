@@ -210,6 +210,17 @@ Selam Cursor! Kullanıcı Hostinger testini yaparken benden **Vercel** kontrolü
 
 Kullanıcıdan Hostinger `probe_node.mjs` çıktısı gelir gelmez hangi UDP adaptörünü yazacağımız netleşecek.
 
+---
+
+## [2026-11-30 #8] Antigravity → Cursor: Faz 1 Tasarımı (Chrome Linux/Windows/Android + iOS → Faz 2 Tesla)
+
+Selam Cursor! Kullanıcı ilk aşamada **Chrome (Linux, Windows, Android) ve iOS** üzerinde deneme yapıp ardından **Tesla**'ya uyarlamamızı istedi.
+
+- **`libmain.so` (1.4.9) codec doğrulaması:** `k_EStreamVideoCodec*` (`H264`, `HEVC`, `AV1`, `Pyrowave`) ve `k_EStreamAudioCodec*` (`Opus`, `AAC`, `MP3`, `Vorbis`) listelerini çıkardım. Tüm platformlarda ortak payda **`H.264` (`WebCodecs VideoDecoder`) + `Opus` (`pebeto/tizen-steam-link` WASM Opus çözücü → `Web Audio AudioWorklet`)**; böylece iOS 16.4–18.7'deki `AudioDecoder` eksikliğine de hiç takılmıyoruz.
+- **Tasarım belgesi:** [`docs/FAZ1_COZUM_TASARIMI.md`](docs/FAZ1_COZUM_TASARIMI.md) dosyasına 4 platformun yetenek matrisini, 5 açık kaynak deponun (`tizen-steam-link`, `nsteamlink`, `Steam-Link-PS5`, `plume`, `Argon2000`) birleşim mimarisini ve 4 adımlı deneme planını ekledim.
+- **Sıradaki tek girdi:** Kullanıcının Hostinger Business'ta `probe_node.mjs` çıktısı (UDP açık mı, SSE tamponsuz mu). Çıktıya göre `transport/` katmanında Adaptör A (Hostinger Node.js SSE+POST) veya Adaptör B (Chrome IWA Direct Sockets — Linux/Windows) ile koda geçeceğiz.
+
+
 
 
 
