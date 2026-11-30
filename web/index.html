@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'" />
+  <title>SteamLink-Tesla</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 20px; }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    button { background: #238636; color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; font-size: 15px; cursor: pointer; }
+    button.sec { background: #30363d; }
+    input { background: #0d1117; color: #fff; border: 1px solid #30363d; border-radius: 6px; padding: 10px; font-size: 15px; }
+    video { width: 100%; background: #000; border-radius: 8px; aspect-ratio: 16/9; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h2>SteamLink-Tesla (WebRTC + Steam Link)</h2>
+    <div class="card">
+      <div class="row">
+        <button id="btnRefresh">PC Listesini Yenile</button>
+        <label><input type="checkbox" id="chkKbMouse" /> Klavye / Fare Aktif</label>
+      </div>
+      <div id="hostList" style="margin-top:12px;">Henüz PC aranmadı...</div>
+    </div>
+    <div class="card" id="pinCard" style="display:none;">
+      <div class="row">
+        <input id="pinInput" type="password" maxlength="6" placeholder="Steam 4 haneli PIN" />
+        <button id="btnPair">Eşleştir ve Bağlan</button>
+      </div>
+    </div>
+    <video id="remoteVideo" autoplay playsinline></video>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
