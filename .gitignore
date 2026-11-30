@@ -1,0 +1,5 @@
+node_modules/
+pc-bridge/node_modules/
+pc-bridge/.steam-auth.json
+.env
+*.log

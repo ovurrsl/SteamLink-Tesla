@@ -8,6 +8,7 @@
     "start": "node bridge.mjs"
   },
   "dependencies": {
+    "protobufjs": "^7.4.0",
     "werift": "^0.22.0"
   },
   "engines": {

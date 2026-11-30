@@ -1,81 +1,529 @@
-// SteamLink-Tesla PC Köprüsü (v0.1 — %100 Açık Kaynak Node.js Betiği, .exe YOK!)
-// Çalıştırma:
+// SteamLink-Tesla PC Bridge (Pure Node.js, zero .exe / .wasm / native addons)
+// Usage:
 //   npm install
-//   node bridge.mjs --server https://oyun.alanadin.com
-//
-// Görev:
-//   1) Yerel bilgisayardaki resmi steam.exe'yi Steam Link UDP 27036 keşif paketiyle bulur.
-//   2) Hostinger'a PC adını bildirir (heartbeat) ve SSE ile bağlantı isteği bekler.
-//   3) Tarayıcı "Oynamaya Başla" dediğinde doğrudan WebRTC P2P (werift) kurar;
-//      P2P kurulunca Hostinger sinyalleşme bağlantısı kapanır (0 Hostinger yükü!).
+//   node bridge.mjs --server https://your-hostinger-domain.com
 
-import dgram from 'node:dgram';
 import os from 'node:os';
+import path from 'node:path';
 import crypto from 'node:crypto';
-import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } from 'werift';
+import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
+import {
+  MediaStream,
+  MediaStreamTrack,
+  RTCIceCandidate,
+  RTCPeerConnection,
+  RTCSessionDescription,
+  useH264,
+  useOPUS,
+} from 'werift';
+import { H264RtpPacketizer, OpusRtpPacketizer, splitAnnexBNals } from './rtp.mjs';
+import { discoverLocalSteam } from './steam/discovery.mjs';
+import { DEFAULT_AUTH_PATH, getHostAuth, pairDevice, removeHostAuth } from './steam/auth.mjs';
+import { ERemoteDeviceStreamingResult } from './steam/proto.mjs';
+import { startSteamSession } from './steam/session.mjs';
 
-const args = process.argv.slice(2);
-const serverIdx = args.indexOf('--server');
-const SERVER_URL = (serverIdx >= 0 ? args[serverIdx + 1] : process.env.STEAMLINK_SERVER || 'https://breezy-dodgerblue-rabbit-18.hostingersite.com').replace(/\/$/, '');
-const HOST_NAME = os.hostname();
-const HOST_ID = crypto.createHash('sha256').update(HOST_NAME).digest('hex').slice(0, 16);
+export const DEFAULT_SERVER_URL = 'https://breezy-dodgerblue-rabbit-18.hostingersite.com';
+export const DEFAULT_ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-// Steam Remote Play Discovery Magic: 0xFFFFFFFF 0x214C5FA0 (APK libmain.so doğrulandı)
-const STEAM_DISCOVERY_MAGIC = Buffer.from([0xff, 0xff, 0xff, 0xff, 0x21, 0x4c, 0x5f, 0xa0]);
-let steamFound = false;
+export const QUALITY_PRESETS = {
+  fast: { width: 1280, height: 720, framerate: 60, maxBitrateKbps: 15000 },
+  balanced: { width: 1920, height: 1080, framerate: 60, maxBitrateKbps: 20000 },
+  beautiful: { width: 1920, height: 1080, framerate: 60, maxBitrateKbps: 35000 },
+};
 
-function probeLocalSteam() {
-  return new Promise((resolve) => {
-    const sock = dgram.createSocket('udp4');
-    let done = false;
-    const finish = (found) => {
-      if (done) return;
-      done = true;
-      steamFound = found;
-      try { sock.close(); } catch {}
-      resolve(found);
-    };
+export function resolveQualityPreset(quality) {
+  return QUALITY_PRESETS[quality] ?? QUALITY_PRESETS.balanced;
+}
 
-    // Minimal CMsgRemoteClientBroadcastHeader (msg_type=0 discovery) + boş body
-    const header = Buffer.from([0x08, 0x01, 0x10, 0x00]);
-    const body = Buffer.from([0x08, 0x01]);
-    const pkt = Buffer.alloc(8 + 4 + header.length + 4 + body.length);
-    STEAM_DISCOVERY_MAGIC.copy(pkt, 0);
-    pkt.writeUInt32LE(header.length, 8);
-    header.copy(pkt, 12);
-    pkt.writeUInt32LE(body.length, 12 + header.length);
-    body.copy(pkt, 16 + header.length);
-
-    sock.on('message', (msg) => {
-      if (msg.length > 8 && msg.subarray(0, 8).equals(STEAM_DISCOVERY_MAGIC)) {
-        finish(true);
-      }
-    });
-    sock.on('error', () => finish(false));
-    sock.bind(0, () => {
-      sock.send(pkt, 27036, '127.0.0.1');
-    });
-    setTimeout(() => finish(false), 1200);
+export function createRtcPeerConnection(options = {}) {
+  const { iceServers = DEFAULT_ICE_SERVERS } = options;
+  return new RTCPeerConnection({
+    iceServers,
+    codecs: {
+      video: [useH264()],
+      audio: [useOPUS()],
+    },
   });
 }
 
-async function sendHeartbeat() {
-  await probeLocalSteam();
+/**
+ * Normalize and dispatch a DataChannel JSON message (current + v0.1 short schema).
+ */
+export function dispatchInputMessage(msg, steamSession) {
+  if (!msg || typeof msg !== 'object' || !steamSession) return false;
+
+  const type = msg.type;
+  if (type === 'gamepad' || msg.t === 'gp') {
+    return steamSession.sendGamepadState({
+      buttons: msg.buttons ?? msg.b ?? [],
+      axes: msg.axes ?? msg.a ?? [],
+    });
+  }
+
+  if (type === 'key') {
+    if (msg.action === 'down') {
+      return steamSession.sendKeyDown(msg.code ?? msg.scancode, msg.modifiers ?? 0, msg.keycode ?? 0);
+    }
+    if (msg.action === 'up') {
+      return steamSession.sendKeyUp(msg.code ?? msg.scancode, msg.modifiers ?? 0, msg.keycode ?? 0);
+    }
+    return false;
+  }
+  if (msg.t === 'kd') {
+    return steamSession.sendKeyDown(msg.code ?? msg.scancode, msg.modifiers ?? 0, msg.keycode ?? 0);
+  }
+  if (msg.t === 'ku') {
+    return steamSession.sendKeyUp(msg.code ?? msg.scancode, msg.modifiers ?? 0, msg.keycode ?? 0);
+  }
+
+  if (type === 'mouse') {
+    if (msg.action === 'move') {
+      return steamSession.sendMouseMotion({ x: msg.x, y: msg.y, dx: msg.dx, dy: msg.dy });
+    }
+    if (msg.action === 'down') {
+      return steamSession.sendMouseDown(msg.button ?? 0);
+    }
+    if (msg.action === 'up') {
+      return steamSession.sendMouseUp(msg.button ?? 0);
+    }
+    if (msg.action === 'wheel') {
+      return steamSession.sendMouseWheel(msg.dy ?? msg.deltaY ?? 0);
+    }
+    return false;
+  }
+  if (msg.t === 'mm') {
+    return steamSession.sendMouseMotion({ x: msg.x, y: msg.y, dx: msg.dx, dy: msg.dy });
+  }
+  if (msg.t === 'md') {
+    return steamSession.sendMouseDown(msg.btn ?? msg.button ?? 0);
+  }
+  if (msg.t === 'mu') {
+    return steamSession.sendMouseUp(msg.btn ?? msg.button ?? 0);
+  }
+
+  return false;
+}
+
+function isAuthStreamingError(err) {
+  if (!err) return false;
+  const r = err.streamingResult;
+  if (
+    r === ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingUnauthorized ||
+    r === ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingDenied
+  ) {
+    return true;
+  }
+  return /decrypt session key|unauthorized|denied/i.test(err.message || '');
+}
+
+/**
+ * Create a self-contained WebRTC <-> Steam Remote Play bridge session.
+ * Can be driven by signaling SSE in `handleSession` or directly in loopback/e2e tests.
+ */
+export function createBridgeSession(options = {}) {
+  const {
+    hostName = os.hostname(),
+    authFilePath = DEFAULT_AUTH_PATH,
+    mode = 'stream',
+    quality = 'balanced',
+    iceServers = DEFAULT_ICE_SERVERS,
+    discoverHost = () => discoverLocalSteam({ timeoutMs: 1500 }),
+    pairDeviceFn = pairDevice,
+    startSteamSessionFn = startSteamSession,
+    onClosed,
+  } = options;
+
+  const qualityCfg = resolveQualityPreset(quality);
+  const pc = createRtcPeerConnection({ iceServers });
+  const videoTrack = new MediaStreamTrack({ kind: 'video' });
+  const audioTrack = new MediaStreamTrack({ kind: 'audio' });
+  const mediaStream = new MediaStream([videoTrack, audioTrack]);
+  const videoSender = pc.addTrack(videoTrack, mediaStream);
+  const audioSender = pc.addTrack(audioTrack, mediaStream);
+
+  const h264Packetizer = new H264RtpPacketizer({
+    mtu: 1200,
+    fps: qualityCfg.framerate,
+  });
+  const opusPacketizer = new OpusRtpPacketizer({
+    samplesPerFrame: 960,
+  });
+
+  let controlChannel = null;
+  let inputChannel = null;
+  let steamSession = null;
+  let cachedHost = options.host ?? null;
+  let pairingAbort = null;
+  let pairingInFlight = false;
+  let steamStarting = false;
+  let flowStarted = false;
+  let cleanedUp = false;
+  let disconnectTimer = null;
+  let streamStartMs = 0;
+  let lastVideoTs = -1;
+  let sentCodecData = false;
+
+  const sendControl = (obj) => {
+    const payload = JSON.stringify(obj);
+    if (controlChannel && controlChannel.readyState === 'open') {
+      controlChannel.send(payload);
+      return true;
+    }
+    if (inputChannel && inputChannel.readyState === 'open') {
+      inputChannel.send(payload);
+      return true;
+    }
+    return false;
+  };
+
+  videoSender.onPictureLossIndication.subscribe(() => {
+    steamSession?.requestKeyframe();
+  });
+
+  const emitH264Frame = (frameData) => {
+    if (cleanedUp || videoTrack.stopped) return;
+    if (!streamStartMs) streamStartMs = performance.now();
+    const elapsed90k = Math.round((performance.now() - streamStartMs) * 90);
+    const ts = (elapsed90k <= lastVideoTs ? lastVideoTs + 1 : elapsed90k) >>> 0;
+    lastVideoTs = ts;
+
+    const packets = h264Packetizer.packetizeFrame(frameData, { timestamp: ts });
+    for (const pkt of packets) {
+      videoTrack.writeRtp(pkt);
+    }
+  };
+
+  const emitOpusFrame = (audioData) => {
+    if (cleanedUp || audioTrack.stopped) return;
+    const pkt = opusPacketizer.packetizeFrame(audioData);
+    if (pkt) {
+      audioTrack.writeRtp(pkt);
+    }
+  };
+
+  const ensureHost = async () => {
+    if (cachedHost) return cachedHost;
+    cachedHost = await discoverHost();
+    return cachedHost;
+  };
+
+  const attachSteamSession = (session) => {
+    steamSession = session;
+    streamStartMs = performance.now();
+    lastVideoTs = -1;
+    sentCodecData = false;
+
+    session.on('videoConfig', (cfg) => {
+      if (!sentCodecData && cfg?.codecData && cfg.codecData.length > 0) {
+        sentCodecData = true;
+        const nals = splitAnnexBNals(cfg.codecData);
+        const ts = Math.round((performance.now() - streamStartMs) * 90) >>> 0;
+        for (const nal of nals) {
+          const pkts = h264Packetizer.packetizeNal(nal, { timestamp: ts, marker: false });
+          for (const pkt of pkts) {
+            videoTrack.writeRtp(pkt);
+          }
+        }
+      }
+    });
+
+    session.on('video', ({ data }) => {
+      emitH264Frame(data);
+    });
+
+    session.on('audio', ({ data }) => {
+      emitOpusFrame(data);
+    });
+
+    session.on('error', (err) => {
+      console.error('[steam] oturum hatası:', err.message);
+    });
+
+    session.on('close', () => {
+      if (steamSession === session) {
+        steamSession = null;
+      }
+    });
+  };
+
+  const startSteam = async (host, authEntry) => {
+    if (cleanedUp || steamStarting || steamSession) return;
+    steamStarting = true;
+    try {
+      const secretKey = Buffer.from(authEntry.secretKeyHex, 'hex');
+      const session = await startSteamSessionFn({
+        host,
+        secretKey,
+        clientId: authEntry.clientId,
+        steamId: authEntry.steamId,
+        width: qualityCfg.width,
+        height: qualityCfg.height,
+        framerate: qualityCfg.framerate,
+        maxBitrateKbps: qualityCfg.maxBitrateKbps,
+      });
+      if (cleanedUp) {
+        session.close('bridge_already_closed');
+        return;
+      }
+      attachSteamSession(session);
+      console.log(`[steam] Akış başladı: ${host.hostname || host.address} (${qualityCfg.width}x${qualityCfg.height}@${qualityCfg.framerate})`);
+    } catch (err) {
+      if (cleanedUp) return;
+      if (isAuthStreamingError(err)) {
+        await removeHostAuth(host.client_id, authFilePath).catch(() => {});
+        sendControl({
+          type: 'pin_required',
+          host: host.hostname || hostName,
+          message: 'Steam eşleştirme anahtarı geçersiz. 4 haneli yeni bir PIN girip PC’de onaylayın:',
+        });
+      } else {
+        console.error('[steam] Akış başlatılamadı:', err.message);
+        sendControl({
+          type: 'pin_error',
+          error: `Steam akışı başlatılamadı: ${err.message}`,
+        });
+      }
+    } finally {
+      steamStarting = false;
+    }
+  };
+
+  const beginFlow = async () => {
+    if (flowStarted || cleanedUp) return;
+    flowStarted = true;
+
+    const host = await ensureHost();
+    if (cleanedUp) return;
+
+    if (!host) {
+      sendControl({
+        type: 'pin_error',
+        error: 'Yerel Steam istemcisi (UDP 27036) bulunamadı. PC’de Steam açık mı?',
+      });
+      return;
+    }
+
+    const hostAuth = await getHostAuth(host.client_id, authFilePath);
+    if (cleanedUp) return;
+
+    if (mode === 'pair' || !hostAuth?.secretKeyHex) {
+      sendControl({
+        type: 'pin_required',
+        host: host.hostname || hostName,
+        message: `${host.hostname || hostName} için 4 haneli PIN girin ve PC’deki Steam penceresinde onaylayın:`,
+      });
+      return;
+    }
+
+    await startSteam(host, hostAuth);
+  };
+
+  const handlePinSubmit = async (pin) => {
+    const cleanPin = String(pin ?? '').trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      sendControl({ type: 'pin_error', error: 'PIN 4 haneli rakam olmalıdır.' });
+      return;
+    }
+
+    const host = await ensureHost();
+    if (!host) {
+      sendControl({ type: 'pin_error', error: 'Yerel Steam bulunamadı.' });
+      return;
+    }
+
+    if (pairingInFlight && pairingAbort) {
+      pairingAbort.abort();
+    }
+    pairingAbort = new AbortController();
+    pairingInFlight = true;
+
+    try {
+      const result = await pairDeviceFn({
+        host,
+        pin: cleanPin,
+        deviceName: `SteamLink-${hostName}`,
+        authFilePath,
+        signal: pairingAbort.signal,
+      });
+      if (cleanedUp) return;
+
+      sendControl({ type: 'pin_ok', host: host.hostname || hostName });
+
+      if (mode === 'stream') {
+        await startSteam(host, {
+          clientId: result.clientId,
+          steamId: result.steamId,
+          secretKeyHex: result.secretKey.toString('hex'),
+        });
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || cleanedUp) return;
+      sendControl({
+        type: 'pin_error',
+        error: err?.message || 'PIN doğrulanamadı. Tekrar deneyin.',
+      });
+    } finally {
+      pairingInFlight = false;
+    }
+  };
+
+  const handleChannelMessage = (raw) => {
+    let msg;
+    try {
+      const text = typeof raw === 'string' ? raw : raw.toString('utf8');
+      msg = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'pin_submit') {
+      void handlePinSubmit(msg.pin);
+      return;
+    }
+
+    dispatchInputMessage(msg, steamSession);
+  };
+
+  const registerChannel = (ch) => {
+    if (ch.label === 'control' || (!controlChannel && ch.label !== 'input')) {
+      controlChannel = ch;
+    } else if (ch.label === 'input') {
+      inputChannel = ch;
+    }
+
+    let opened = false;
+    const onOpen = () => {
+      if (opened) return;
+      opened = true;
+      if (!flowStarted) {
+        // Give the peer a brief tick in case 'input' opens just before 'control'
+        const t = setTimeout(() => {
+          void beginFlow();
+        }, 25);
+        if (typeof t.unref === 'function') t.unref();
+      }
+    };
+
+    ch.stateChanged.subscribe((state) => {
+      if (state === 'open') onOpen();
+      if (state === 'closed' && ch === controlChannel) {
+        cleanup('control_channel_closed');
+      }
+    });
+
+    if (ch.readyState === 'open') {
+      onOpen();
+    }
+
+    ch.onMessage.subscribe(handleChannelMessage);
+  };
+
+  const cleanup = (reason = 'session_cleanup') => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (disconnectTimer) {
+      clearTimeout(disconnectTimer);
+      disconnectTimer = null;
+    }
+    if (pairingAbort) {
+      try { pairingAbort.abort(); } catch {}
+      pairingAbort = null;
+    }
+    if (steamSession) {
+      try { steamSession.close(reason, { stopGame: false }); } catch {}
+      steamSession = null;
+    }
+    try { videoTrack.stop(); } catch {}
+    try { audioTrack.stop(); } catch {}
+    try { pc.close(); } catch {}
+    onClosed?.(reason);
+  };
+
+  pc.onDataChannel.subscribe(registerChannel);
+
+  pc.connectionStateChange.subscribe((state) => {
+    console.log(`[webrtc] Bağlantı durumu: ${state}`);
+    if (state === 'connected') {
+      if (disconnectTimer) {
+        clearTimeout(disconnectTimer);
+        disconnectTimer = null;
+      }
+    } else if (state === 'failed' || state === 'closed') {
+      cleanup(`webrtc_${state}`);
+    } else if (state === 'disconnected') {
+      if (!disconnectTimer) {
+        disconnectTimer = setTimeout(() => cleanup('webrtc_disconnected_timeout'), 3000);
+        if (typeof disconnectTimer.unref === 'function') disconnectTimer.unref();
+      }
+    }
+  });
+
+  pc.iceConnectionStateChange.subscribe((state) => {
+    console.log(`[webrtc] ICE durumu: ${state}`);
+    if (state === 'failed' || state === 'closed') {
+      cleanup(`ice_${state}`);
+    }
+  });
+
+  return {
+    pc,
+    videoTrack,
+    audioTrack,
+    videoSender,
+    audioSender,
+    mediaStream,
+    h264Packetizer,
+    opusPacketizer,
+    get steamSession() {
+      return steamSession;
+    },
+    get controlChannel() {
+      return controlChannel;
+    },
+    get inputChannel() {
+      return inputChannel;
+    },
+    sendControl,
+    cleanup,
+  };
+}
+
+function parseArgs(argv) {
+  const idx = argv.indexOf('--server');
+  const serverUrl = (idx >= 0 ? argv[idx + 1] : process.env.STEAMLINK_SERVER || DEFAULT_SERVER_URL).replace(/\/$/, '');
+  const authIdx = argv.indexOf('--auth-file');
+  const authFilePath = authIdx >= 0 ? path.resolve(argv[authIdx + 1]) : DEFAULT_AUTH_PATH;
+  return { serverUrl, authFilePath };
+}
+
+async function sendHeartbeat({ serverUrl, hostId, hostName }) {
+  const host = await discoverLocalSteam({ timeoutMs: 1200 }).catch(() => null);
+  const steamFound = Boolean(host);
   try {
-    await fetch(`${SERVER_URL}/api/host/heartbeat`, {
+    await fetch(`${serverUrl}/api/host/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hostId: HOST_ID, name: HOST_NAME, steamFound }),
+      body: JSON.stringify({
+        hostId,
+        name: host?.hostname || hostName,
+        steamFound,
+      }),
     });
   } catch (e) {
     console.error('[heartbeat] hata:', e.message);
   }
+  return host;
 }
 
-async function listenSse(url, onEvent) {
-  while (true) {
+async function listenSse(url, onEvent, signal) {
+  while (!signal?.aborted) {
     try {
-      const res = await fetch(url, { headers: { Accept: 'text/event-stream' } });
+      const res = await fetch(url, {
+        signal,
+        headers: { Accept: 'text/event-stream' },
+      });
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const reader = res.body.getReader();
       const dec = new TextDecoder();
@@ -88,64 +536,82 @@ async function listenSse(url, onEvent) {
         while ((idx = buf.indexOf('\n\n')) >= 0) {
           const block = buf.slice(0, idx);
           buf = buf.slice(idx + 2);
-          let ev = 'message', data = '';
+          let ev = 'message';
+          let data = '';
           for (const line of block.split('\n')) {
             if (line.startsWith('event:')) ev = line.slice(6).trim();
             if (line.startsWith('data:')) data += line.slice(5).trim();
           }
           if (data) {
-            try { onEvent(ev, JSON.parse(data)); } catch {}
+            try {
+              onEvent(ev, JSON.parse(data));
+            } catch {}
           }
         }
       }
     } catch (e) {
+      if (e.name === 'AbortError') return;
       console.error('[SSE] yeniden bağlanıyor:', e.message);
       await new Promise((r) => setTimeout(r, 2000));
     }
   }
 }
 
-async function handleSession(roomId) {
-  console.log(`[session] Yeni tarayıcı oturumu: ${roomId}`);
-  const pc = new RTCPeerConnection({
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-  });
+let activeBridgeSession = null;
+
+export async function handleSession(roomId, sessionOpts = {}) {
+  const { serverUrl = DEFAULT_SERVER_URL, authFilePath = DEFAULT_AUTH_PATH, mode = 'stream', quality = 'balanced' } = sessionOpts;
+  console.log(`[session] Yeni tarayıcı oturumu: ${roomId} (mode=${mode}, quality=${quality})`);
+
+  if (activeBridgeSession) {
+    activeBridgeSession.cleanup('superseded_by_new_session');
+    activeBridgeSession = null;
+  }
 
   const abort = new AbortController();
-
-  pc.connectionStateChange.subscribe((state) => {
-    console.log(`[webrtc] Bağlantı durumu: ${state}`);
+  const bridge = createBridgeSession({
+    authFilePath,
+    mode,
+    quality,
+    onClosed: () => {
+      abort.abort();
+      if (activeBridgeSession === bridge) {
+        activeBridgeSession = null;
+      }
+    },
   });
-  pc.iceConnectionStateChange.subscribe((state) => {
-    console.log(`[webrtc] ICE durumu: ${state}`);
-  });
+  activeBridgeSession = bridge;
 
-  pc.onIceCandidate.subscribe(async (cand) => {
+  bridge.pc.onIceCandidate.subscribe(async (cand) => {
     if (!cand) return;
-    await fetch(`${SERVER_URL}/api/room/signal`, {
+    await fetch(`${serverUrl}/api/room/signal`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ roomId, from: 'host', type: 'ice', payload: cand.toJSON() }),
     }).catch(() => {});
   });
 
-  pc.onDataChannel.subscribe((ch) => {
-    console.log(`[webrtc] DataChannel açıldı: ${ch.label} — Hostinger sinyalleşme kapatılıyor (0 yük!)`);
-    abort.abort();
-    ch.onMessage.subscribe((raw) => {
-      const msg = typeof raw === 'string' ? raw : raw.toString('utf8');
-      if (msg.includes('"t":"kd"') || msg.includes('"t":"md"')) {
-        console.log('[input]', msg);
-      }
-    });
+  // Close Hostinger signaling SSE once DataChannel opens (0 signaling load during play)
+  bridge.pc.onDataChannel.subscribe((ch) => {
+    const closeSignaling = () => {
+      console.log(`[webrtc] DataChannel açıldı: ${ch.label} — Hostinger sinyalleşme kapatılıyor`);
+      abort.abort();
+    };
+    if (ch.readyState === 'open') {
+      closeSignaling();
+    } else {
+      ch.stateChanged.subscribe((state) => {
+        if (state === 'open') closeSignaling();
+      });
+    }
   });
 
-  // Oda SSE'sinden tarayıcı offer ve ICE adaylarını al
   try {
-    const res = await fetch(`${SERVER_URL}/api/room/events?roomId=${roomId}&role=host`, {
+    const res = await fetch(`${serverUrl}/api/room/events?roomId=${roomId}&role=host`, {
       signal: abort.signal,
       headers: { Accept: 'text/event-stream' },
     });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -157,39 +623,84 @@ async function handleSession(roomId) {
       while ((idx = buf.indexOf('\n\n')) >= 0) {
         const block = buf.slice(0, idx);
         buf = buf.slice(idx + 2);
-        let ev = 'message', data = '';
+        let ev = 'message';
+        let data = '';
         for (const line of block.split('\n')) {
           if (line.startsWith('event:')) ev = line.slice(6).trim();
           if (line.startsWith('data:')) data += line.slice(5).trim();
         }
         if (ev !== 'signal' || !data) continue;
         const msg = JSON.parse(data);
-        if (msg.type === 'offer') {
+        if (msg.type === 'offer' && msg.payload) {
           console.log('[webrtc] Offer alındı, Answer hazırlanıyor...');
-          await pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp, msg.payload.type));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await fetch(`${SERVER_URL}/api/room/signal`, {
+          await bridge.pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp, msg.payload.type));
+          const answer = await bridge.pc.createAnswer();
+          await bridge.pc.setLocalDescription(answer);
+          await fetch(`${serverUrl}/api/room/signal`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ roomId, from: 'host', type: 'answer', payload: { type: answer.type, sdp: answer.sdp } }),
+            body: JSON.stringify({
+              roomId,
+              from: 'host',
+              type: 'answer',
+              payload: { type: answer.type, sdp: answer.sdp },
+            }),
           });
           console.log('[webrtc] Answer gönderildi!');
         } else if (msg.type === 'ice' && msg.payload && msg.payload.candidate) {
-          await pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
+          await bridge.pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
         }
       }
     }
   } catch (e) {
-    if (e.name !== 'AbortError') console.error('[room] hata:', e.message);
+    if (e.name !== 'AbortError') {
+      console.error('[room] hata:', e.message);
+    }
   }
 }
 
-console.log(`SteamLink-Tesla Açık Kaynak PC Köprüsü v0.1`);
-console.log(`PC: ${HOST_NAME} (${HOST_ID}) | Sunucu: ${SERVER_URL}`);
-await sendHeartbeat();
-console.log(`Yerel Steam (UDP 27036): ${steamFound ? 'BULUNDU!' : 'Henüz yanıt yok (Steam açık mı?)'}`);
-setInterval(sendHeartbeat, 20_000);
-listenSse(`${SERVER_URL}/api/host/events?hostId=${HOST_ID}`, (ev, data) => {
-  if (ev === 'session_start' && data.roomId) handleSession(data.roomId);
-});
+async function main() {
+  const { serverUrl, authFilePath } = parseArgs(process.argv.slice(2));
+  const hostName = os.hostname();
+  const hostId = crypto.createHash('sha256').update(hostName).digest('hex').slice(0, 16);
+
+  console.log('SteamLink-Tesla Açık Kaynak PC Köprüsü v0.2');
+  console.log(`PC: ${hostName} (${hostId}) | Sunucu: ${serverUrl}`);
+
+  const host = await sendHeartbeat({ serverUrl, hostId, hostName });
+  console.log(
+    `Yerel Steam (UDP 27036): ${host ? `BULUNDU (${host.hostname || 'Steam'})` : 'Henüz yanıt yok (Steam açık mı?)'}`,
+  );
+
+  const hbTimer = setInterval(() => {
+    void sendHeartbeat({ serverUrl, hostId, hostName });
+  }, 20_000);
+  if (typeof hbTimer.unref === 'function') hbTimer.unref();
+
+  const sseAbort = new AbortController();
+  process.on('SIGINT', () => {
+    sseAbort.abort();
+    activeBridgeSession?.cleanup('sigint');
+    process.exit(0);
+  });
+
+  await listenSse(
+    `${serverUrl}/api/host/events?hostId=${hostId}`,
+    (ev, data) => {
+      if (ev === 'session_start' && data?.roomId) {
+        void handleSession(data.roomId, {
+          serverUrl,
+          authFilePath,
+          mode: data.mode || 'stream',
+          quality: data.quality || 'balanced',
+        });
+      }
+    },
+    sseAbort.signal,
+  );
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  void main();
+}

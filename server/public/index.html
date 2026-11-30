@@ -46,15 +46,29 @@
     </footer>
   </div>
 
-  <!-- Steam Link 4 Haneli PIN Modalı (APK ile birebir akış: istemci üretir, PC Steam'e girilir) -->
+  <!-- Steam Link 4 Haneli PIN Modalı (DataChannel pin_required / pin_submit / pin_ok / pin_error) -->
   <div class="modal-backdrop" id="pinModal">
     <div class="modal">
       <h3>Bilgisayar Eşleştirme</h3>
-      <p>Evdeki bilgisayarınızda Steam penceresinde açılan kutuya aşağıdaki 4 haneli PIN kodunu girin:</p>
-      <div class="pin-box" id="pinDisplay">----</div>
-      <div class="actions">
-        <button class="btn-secondary" id="btnClosePin">Kapat</button>
-      </div>
+      <p id="pinMessage">Evdeki bilgisayarınızda Steam penceresinde görünen 4 haneli PIN kodunu girin:</p>
+      <div class="pin-box" id="pinDisplay" hidden>----</div>
+      <form class="pin-form" id="pinForm" autocomplete="off">
+        <input
+          class="pin-input"
+          id="pinInput"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]{4}"
+          maxlength="4"
+          placeholder="••••"
+          aria-label="4 haneli PIN"
+        />
+        <div class="pin-error" id="pinError" role="alert"></div>
+        <div class="actions">
+          <button class="btn-play btn-pin-submit" id="btnSubmitPin" type="submit">Eşleştir</button>
+          <button class="btn-secondary" id="btnClosePin" type="button">Kapat</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -83,9 +97,16 @@
   <!-- Tam Ekran WebRTC Akış Görünümü -->
   <div class="stream-view" id="streamView">
     <video id="remoteVideo" autoplay playsinline></video>
+    <div class="audio-overlay" id="audioOverlay" hidden>
+      <button class="btn-unmute-overlay" id="btnUnmuteOverlay" type="button">
+        🔊 Sesi Aç ve Oynat
+      </button>
+      <div class="audio-overlay-sub">Tarayıcı otomatik sesi engelledi. Devam etmek için dokunun.</div>
+    </div>
     <div class="stream-hud">
-      <span id="streamStats">WebRTC P2P Bağlı</span>
-      <button id="btnDisconnect">Bağlantıyı Kes</button>
+      <span class="stream-stats" id="streamStats">ICE: bekleniyor | RTT: -- | --</span>
+      <button class="btn-hud-mute" id="btnMute" type="button" title="Sesi Aç / Kapat">🔊</button>
+      <button class="btn-hud-disconnect" id="btnDisconnect" type="button">Bağlantıyı Kes</button>
     </div>
   </div>
 
