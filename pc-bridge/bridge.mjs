@@ -273,7 +273,24 @@ export function createBridgeSession(options = {}) {
     isFirstAudioPacket = true;
     opusFrameLogCount = 0;
 
+    let firstVideoLogged = false;
+    let firstAudioLogged = false;
+    const kfTimers = [];
+    const clearKfTimers = () => {
+      while (kfTimers.length > 0) clearTimeout(kfTimers.pop());
+    };
+    for (const delayMs of [1500, 3500]) {
+      const t = setTimeout(() => {
+        if (!firstVideoLogged && !cleanedUp && steamSession === session) {
+          session.requestKeyframe?.();
+        }
+      }, delayMs);
+      if (typeof t.unref === 'function') t.unref();
+      kfTimers.push(t);
+    }
+
     session.on('videoConfig', (cfg) => {
+      console.log(`[steam] Video kanalı: ${cfg?.width ?? '?'}x${cfg?.height ?? '?'} codec=${cfg?.codec ?? '?'}`);
       if (!sentCodecData && cfg?.codecData && cfg.codecData.length > 0) {
         sentCodecData = true;
         const nals = splitAnnexBNals(cfg.codecData);
@@ -285,14 +302,13 @@ export function createBridgeSession(options = {}) {
           }
         }
       }
+      session.requestKeyframe?.();
     });
-
-    let firstVideoLogged = false;
-    let firstAudioLogged = false;
 
     session.on('video', ({ data }) => {
       if (!firstVideoLogged) {
         firstVideoLogged = true;
+        clearKfTimers();
         console.log(`[steam] İlk H.264 video karesi alındı (${data?.length || 0} bayt) -> WebRTC RTP aktarılıyor`);
       }
       emitH264Frame(data);
@@ -320,6 +336,7 @@ export function createBridgeSession(options = {}) {
     });
 
     session.on('close', () => {
+      clearKfTimers();
       if (steamSession === session) {
         steamSession = null;
       }
