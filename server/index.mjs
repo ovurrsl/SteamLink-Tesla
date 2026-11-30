@@ -165,6 +165,7 @@ const server = http.createServer(async (req, res) => {
     });
     const room = getRoom(roomId);
     room[role].add(res);
+    sendSse(res, 'ready', { roomId, role });
     // Karşı tarafın önceden yolladığı sinyalleri ilet
     for (const msg of room.queue) {
       if (msg.from !== role) sendSse(res, 'signal', msg);

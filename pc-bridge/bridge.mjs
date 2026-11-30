@@ -113,6 +113,13 @@ async function handleSession(roomId) {
 
   const abort = new AbortController();
 
+  pc.connectionStateChange.subscribe((state) => {
+    console.log(`[webrtc] Bağlantı durumu: ${state}`);
+  });
+  pc.iceConnectionStateChange.subscribe((state) => {
+    console.log(`[webrtc] ICE durumu: ${state}`);
+  });
+
   pc.onIceCandidate.subscribe(async (cand) => {
     if (!cand) return;
     await fetch(`${SERVER_URL}/api/room/signal`, {
@@ -127,7 +134,6 @@ async function handleSession(roomId) {
     abort.abort();
     ch.onMessage.subscribe((raw) => {
       const msg = typeof raw === 'string' ? raw : raw.toString('utf8');
-      // v0.1: Gelen Gamepad / Klavye / Fare paketlerini doğrula (v0.2'de Steam RemoteHID'e bağlanacak)
       if (msg.includes('"t":"kd"') || msg.includes('"t":"md"')) {
         console.log('[input]', msg);
       }
@@ -151,13 +157,15 @@ async function handleSession(roomId) {
       while ((idx = buf.indexOf('\n\n')) >= 0) {
         const block = buf.slice(0, idx);
         buf = buf.slice(idx + 2);
-        let data = '';
+        let ev = 'message', data = '';
         for (const line of block.split('\n')) {
+          if (line.startsWith('event:')) ev = line.slice(6).trim();
           if (line.startsWith('data:')) data += line.slice(5).trim();
         }
-        if (!data) continue;
+        if (ev !== 'signal' || !data) continue;
         const msg = JSON.parse(data);
         if (msg.type === 'offer') {
+          console.log('[webrtc] Offer alındı, Answer hazırlanıyor...');
           await pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp, msg.payload.type));
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
@@ -166,7 +174,8 @@ async function handleSession(roomId) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ roomId, from: 'host', type: 'answer', payload: { type: answer.type, sdp: answer.sdp } }),
           });
-        } else if (msg.type === 'ice' && msg.payload) {
+          console.log('[webrtc] Answer gönderildi!');
+        } else if (msg.type === 'ice' && msg.payload && msg.payload.candidate) {
           await pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
         }
       }
