@@ -466,20 +466,7 @@ export function createServer(options = {}) {
   return server;
 }
 
-const isMain = (() => {
-  if (!process.argv[1]) return false;
-  try {
-    const entry = fsSync.realpathSync(path.resolve(process.argv[1]));
-    const self = fsSync.realpathSync(__filename);
-    return process.platform === 'win32'
-      ? entry.toLowerCase() === self.toLowerCase()
-      : entry === self;
-  } catch {
-    return false;
-  }
-})();
-
-if (isMain) {
+if (process.env.STEAMLINK_NO_AUTO_LISTEN !== '1') {
   const rawPort = process.env.PORT;
   const parsedPort = rawPort !== undefined && rawPort !== '' ? Number(rawPort) : 3000;
   const PORT = Number.isFinite(parsedPort) && parsedPort >= 0 ? parsedPort : 3000;

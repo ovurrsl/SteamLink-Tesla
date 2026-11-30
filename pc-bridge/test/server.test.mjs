@@ -6,13 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
+process.env.STEAMLINK_NO_AUTO_LISTEN = '1';
+
+const {
   createServer,
   sanitizeUserKey,
   MAX_HOSTS,
   MAX_ROOMS,
   MAX_ROOM_QUEUE,
-} from '../../server/index.mjs';
+} = await import('../../server/index.mjs');
 import {
   DEFAULT_ICE_SERVERS,
   USER_KEY_REGEX,
@@ -299,11 +301,17 @@ test('server RAM anti-bloat caps & child process PORT=0 startup', async () => {
     await cappedSrv.close();
   }
 
-  // Verify spawning server/index.mjs directly with PORT=0
-  const child = spawn(process.execPath, [SERVER_PATH], {
-    env: { ...process.env, PORT: '0' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  // Verify importing server/index.mjs directly (as Hostinger does) calls listen() without requiring argv[1] === file
+  const childEnv = { ...process.env, PORT: '0' };
+  delete childEnv.STEAMLINK_NO_AUTO_LISTEN;
+  const child = spawn(
+    process.execPath,
+    ['--input-type=module', '-e', `import ${JSON.stringify(`file://${SERVER_PATH.replace(/\\/g, '/')}`)};`],
+    {
+      env: childEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
   try {
     const port = await new Promise((resolve, reject) => {
       let stdout = '';
