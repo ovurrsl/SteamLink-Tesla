@@ -213,8 +213,10 @@ export function createBridgeSession(options = {}) {
     }
   };
 
-  const ensureHost = async () => {
-    if (cachedHost) return cachedHost;
+  const hasFixedHost = Boolean(options.host);
+  const ensureHost = async (forceRefresh = false) => {
+    if (hasFixedHost) return cachedHost;
+    if (!forceRefresh && cachedHost) return cachedHost;
     cachedHost = await discoverHost();
     return cachedHost;
   };
@@ -297,7 +299,7 @@ export function createBridgeSession(options = {}) {
     } catch (err) {
       if (cleanedUp) return;
       if (isAuthStreamingError(err)) {
-        await removeHostAuth(host.client_id, authFilePath).catch(() => {});
+        await removeHostAuth(host, authFilePath).catch(() => {});
         sendControl({
           type: 'pin_required',
           host: host.hostname || hostName,
@@ -319,7 +321,7 @@ export function createBridgeSession(options = {}) {
     if (flowStarted || cleanedUp) return;
     flowStarted = true;
 
-    const host = await ensureHost();
+    const host = await ensureHost(true);
     if (cleanedUp) return;
 
     if (!host) {
@@ -330,7 +332,7 @@ export function createBridgeSession(options = {}) {
       return;
     }
 
-    const hostAuth = await getHostAuth(host.client_id, authFilePath);
+    const hostAuth = await getHostAuth(host, authFilePath);
     if (cleanedUp) return;
 
     if (mode === 'pair' || !hostAuth?.secretKeyHex) {
@@ -352,7 +354,7 @@ export function createBridgeSession(options = {}) {
       return;
     }
 
-    const host = await ensureHost();
+    const host = await ensureHost(true);
     if (!host) {
       sendControl({ type: 'pin_error', error: 'Yerel Steam bulunamadı.' });
       return;

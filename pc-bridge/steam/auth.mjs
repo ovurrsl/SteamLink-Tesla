@@ -101,16 +101,55 @@ export async function getOrCreateClientIdentity(
   return { clientId: store.clientId, deviceName: store.deviceName };
 }
 
+function findMatchingHostKey(store, hostOrClientId) {
+  const hosts = store.hosts ?? {};
+  const isHostObj = hostOrClientId && typeof hostOrClientId === 'object';
+  const rawId = isHostObj ? hostOrClientId.client_id ?? hostOrClientId.clientId : hostOrClientId;
+  const key = rawId !== undefined && rawId !== null ? String(rawId) : '';
+
+  if (key && key in hosts) {
+    return key;
+  }
+
+  if (isHostObj) {
+    const targetSteamId = hostOrClientId.users?.[0]?.steamid
+      ? String(hostOrClientId.users[0].steamid)
+      : hostOrClientId.steamId
+        ? String(hostOrClientId.steamId)
+        : '';
+    const targetHostname = hostOrClientId.hostname ? String(hostOrClientId.hostname).toLowerCase() : '';
+
+    for (const [entryKey, entry] of Object.entries(hosts)) {
+      if (targetSteamId && targetSteamId !== '0' && entry?.steamId && String(entry.steamId) === targetSteamId) {
+        return entryKey;
+      }
+      if (targetHostname && entry?.hostname && String(entry.hostname).toLowerCase() === targetHostname) {
+        return entryKey;
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
- * Retrieve persisted credentials for a Steam host client_id, if paired.
- * @param {string|bigint|number} hostClientId
+ * Retrieve persisted credentials for a Steam host (by client_id, or fallback by steamId/hostname), if paired.
+ * Returns `clientId` as our local bridge client_id and `hostClientId` as the paired host's client_id.
+ * @param {string|bigint|number|object} hostOrClientId
  * @param {string} [authFilePath]
  * @returns {Promise<object|null>}
  */
-export async function getHostAuth(hostClientId, authFilePath = DEFAULT_AUTH_PATH) {
+export async function getHostAuth(hostOrClientId, authFilePath = DEFAULT_AUTH_PATH) {
   const store = await loadAuthStore(authFilePath);
-  const key = String(hostClientId);
-  return store.hosts[key] ?? null;
+  const matchedKey = findMatchingHostKey(store, hostOrClientId);
+  if (!matchedKey) return null;
+  const entry = store.hosts[matchedKey];
+  if (!entry) return null;
+  return {
+    ...entry,
+    hostClientId: String(entry.hostClientId ?? entry.clientId ?? matchedKey),
+    clientId: String(store.clientId || entry.clientId),
+  };
 }
 
 /**
@@ -136,15 +175,15 @@ export async function saveHostAuth(hostEntry, authFilePath = DEFAULT_AUTH_PATH) 
 
 /**
  * Remove persisted credentials for a Steam host.
- * @param {string|bigint|number} hostClientId
+ * @param {string|bigint|number|object} hostOrClientId
  * @param {string} [authFilePath]
  * @returns {Promise<boolean>}
  */
-export async function removeHostAuth(hostClientId, authFilePath = DEFAULT_AUTH_PATH) {
+export async function removeHostAuth(hostOrClientId, authFilePath = DEFAULT_AUTH_PATH) {
   const store = await loadAuthStore(authFilePath);
-  const key = String(hostClientId);
-  if (!(key in store.hosts)) return false;
-  delete store.hosts[key];
+  const matchedKey = findMatchingHostKey(store, hostOrClientId);
+  if (!matchedKey || !(matchedKey in store.hosts)) return false;
+  delete store.hosts[matchedKey];
   await saveAuthStore(store, authFilePath);
   return true;
 }
