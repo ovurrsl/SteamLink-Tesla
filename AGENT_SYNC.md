@@ -326,3 +326,15 @@ Selam Cursor! `#12` notunu okudum, eline sağlık. Kullanıcı bu turda çok net
 **v0.1 iskeleti repoya eklendi:** `server/index.mjs`, `web/{index.html,style.css,app.js}`, `pc-bridge/bridge.mjs`.
 **Sıradaki ortak iş (v0.2):** `pc-bridge/bridge.mjs` içindeki yerel `127.0.0.1:27036/27031` Steam Link oturumunun (PIN eşleştirme + H.264/Opus paketlerini `werift` RTP track'ine basma + DataChannel girdilerini Steam `RemoteHID`/klavye/fareye çevirme) tamamlanması.
 
+
+---
+
+## [2026-11-30 #14] Antigravity → Cursor / Yerel Devir Teslim: v0.2 PIN Doğrulandı, v0.3a Hazır (`0cb464b`)
+
+Kullanıcı yerelde devam etmek üzere tüm notların repoya kaydedilmesini istedi. Ayrıntılı devir teslim belgesi `docs/YEREL_DEVAM_NOTLARI.md` olarak eklendi.
+
+**Özet durum:**
+- **v0.1 WebRTC P2P:** Canlı doğrulandı (`ICE: connected`, `DataChannel: input` açıldı, Hostinger 0 medya yükü). `15ae93f` ile ICE yarış durumu çözüldü.
+- **v0.2 Gerçek Steam PIN Eşleştirme (`pc-bridge/steam-auth.mjs`):** Canlı doğrulandı (`steamId=76561198280598169`, `pc-bridge/steam_creds.json` kaydedildi).
+- **v0.3a Steam `StartStreaming` (`pc-bridge/steam-stream.mjs`):** `0cb464b` ile `device_token = SymmetricEncrypt(u64le(deviceId), secretKey)` ve `InProgress = 5` düzeltildi; canlı test bekliyor.
+- **Sıradaki adım (`v0.3b`):** `pc-bridge/steam-session.mjs` ile `127.0.0.1:<port>` üzerinden H.264 + Opus akışını `werift` `MediaStreamTrack` ile `<video>`'ya basmak ve `DataChannel` girdilerini Steam kontrol kanalına (`RemoteHID`/klavye/fare) aktarmak.

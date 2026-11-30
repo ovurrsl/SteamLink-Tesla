@@ -405,16 +405,34 @@ async function startWebRtcSession(mode = 'stream') {
     }
   };
 
+  const pendingIce = [];
+  let remoteReady = false;
   roomEs = new EventSource(`/api/room/events?roomId=${roomId}&role=client`);
   roomEs.addEventListener('signal', async (ev) => {
     if (!pc) return;
     const msg = JSON.parse(ev.data);
     if (msg.type === 'answer') {
       await pc.setRemoteDescription(msg.payload);
+      remoteReady = true;
+      while (pendingIce.length > 0) {
+        try { await pc.addIceCandidate(pendingIce.shift()); } catch {}
+      }
     } else if (msg.type === 'ice' && msg.payload) {
-      try { await pc.addIceCandidate(msg.payload); } catch {}
+      if (!remoteReady) {
+        pendingIce.push(msg.payload);
+      } else {
+        try { await pc.addIceCandidate(msg.payload); } catch {}
+      }
     } else if (msg.type === 'pin_code') {
       openPinModal({ pin: msg.payload?.pin });
+    } else if (msg.type === 'pin_result') {
+      if (msg.payload?.ok) {
+        closePinModal();
+        setStatus('✓ Steam başarıyla eşleştirildi! Artık Oynamaya Başla diyebilirsiniz.');
+      } else {
+        pinError.textContent = msg.payload?.error || 'Eşleştirme hatası';
+        setStatus('Eşleştirme hatası: ' + (msg.payload?.error || 'bilinmeyen hata'));
+      }
     }
   });
 
@@ -423,6 +441,8 @@ async function startWebRtcSession(mode = 'stream') {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ hostId: selectedHostId, roomId, mode, quality: selQuality.value }),
   });
+
+  if (mode === 'pair') return;
 
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);

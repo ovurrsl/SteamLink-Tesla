@@ -582,13 +582,24 @@ export async function handleSession(roomId, sessionOpts = {}) {
   });
   activeBridgeSession = bridge;
 
-  bridge.pc.onIceCandidate.subscribe(async (cand) => {
-    if (!cand) return;
+  const pendingLocalIce = [];
+  let answerSent = false;
+  const sendLocalIce = async (candJson) => {
     await fetch(`${serverUrl}/api/room/signal`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, from: 'host', type: 'ice', payload: cand.toJSON() }),
+      body: JSON.stringify({ roomId, from: 'host', type: 'ice', payload: candJson }),
     }).catch(() => {});
+  };
+
+  bridge.pc.onIceCandidate.subscribe(async (cand) => {
+    if (!cand) return;
+    const candJson = cand.toJSON();
+    if (!answerSent) {
+      pendingLocalIce.push(candJson);
+      return;
+    }
+    await sendLocalIce(candJson);
   });
 
   // Close Hostinger signaling SSE once DataChannel opens (0 signaling load during play)
@@ -606,6 +617,8 @@ export async function handleSession(roomId, sessionOpts = {}) {
     }
   });
 
+  const pendingRemoteIce = [];
+  let remoteDescSet = false;
   try {
     const res = await fetch(`${serverUrl}/api/room/events?roomId=${roomId}&role=host`, {
       signal: abort.signal,
@@ -634,6 +647,10 @@ export async function handleSession(roomId, sessionOpts = {}) {
         if (msg.type === 'offer' && msg.payload) {
           console.log('[webrtc] Offer alındı, Answer hazırlanıyor...');
           await bridge.pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp, msg.payload.type));
+          remoteDescSet = true;
+          while (pendingRemoteIce.length > 0) {
+            await bridge.pc.addIceCandidate(new RTCIceCandidate(pendingRemoteIce.shift())).catch(() => {});
+          }
           const answer = await bridge.pc.createAnswer();
           await bridge.pc.setLocalDescription(answer);
           await fetch(`${serverUrl}/api/room/signal`, {
@@ -646,9 +663,17 @@ export async function handleSession(roomId, sessionOpts = {}) {
               payload: { type: answer.type, sdp: answer.sdp },
             }),
           });
+          answerSent = true;
           console.log('[webrtc] Answer gönderildi!');
+          while (pendingLocalIce.length > 0) {
+            await sendLocalIce(pendingLocalIce.shift());
+          }
         } else if (msg.type === 'ice' && msg.payload && msg.payload.candidate) {
-          await bridge.pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
+          if (!remoteDescSet) {
+            pendingRemoteIce.push(msg.payload);
+          } else {
+            await bridge.pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
+          }
         }
       }
     }
