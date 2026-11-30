@@ -427,12 +427,13 @@ export function requestStream(options) {
         device_version: '1.3.32',
         stream_desktop: gameId ? false : streamDesktop,
         device_token: deviceToken,
-        pin: encryptedPin,
+        pin: encryptedPin ?? Buffer.alloc(0),
         enable_video_streaming: true,
         enable_audio_streaming: true,
         enable_input_streaming: true,
-        client_id: String(clientId),
+        client_id: String(host.client_id ?? clientId),
         supported_transport: [EStreamTransport.k_EStreamTransportUDP],
+        restricted: false,
         form_factor: EStreamDeviceFormFactor.k_EStreamDeviceFormFactorComputer,
         gamepad_count: gamepadCount,
         gameid: gameId ? String(gameId) : undefined,
@@ -537,6 +538,7 @@ export function requestStream(options) {
             CMsgRemoteDeviceProofResponse,
           );
           sock.send(proofResp, rinfo.port || targetPort, rinfo.address || targetHost);
+          onProgress?.({ state: 'proof_request', challengeBytes: challenge.length });
         } catch {
           // Ignore malformed proof request
         }
@@ -568,6 +570,7 @@ export function requestStream(options) {
       if (resp.request_id !== requestId) return;
 
       const result = resp.result ?? ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingFailed;
+      onProgress?.({ state: 'streaming_response', result, port: resp.port ?? 0 });
       if (
         result === ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingBusy ||
         result === ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingInProgress

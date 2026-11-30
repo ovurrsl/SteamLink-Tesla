@@ -239,11 +239,22 @@ export function createBridgeSession(options = {}) {
       }
     });
 
+    let firstVideoLogged = false;
+    let firstAudioLogged = false;
+
     session.on('video', ({ data }) => {
+      if (!firstVideoLogged) {
+        firstVideoLogged = true;
+        console.log(`[steam] İlk H.264 video karesi alındı (${data?.length || 0} bayt) -> WebRTC RTP aktarılıyor`);
+      }
       emitH264Frame(data);
     });
 
     session.on('audio', ({ data }) => {
+      if (!firstAudioLogged) {
+        firstAudioLogged = true;
+        console.log(`[steam] İlk Opus ses karesi alındı (${data?.length || 0} bayt) -> WebRTC RTP aktarılıyor`);
+      }
       emitOpusFrame(data);
     });
 
@@ -263,6 +274,7 @@ export function createBridgeSession(options = {}) {
     steamStarting = true;
     try {
       const secretKey = Buffer.from(authEntry.secretKeyHex, 'hex');
+      console.log(`[steam] Akış isteniyor: ${host.hostname || host.address} (client_id=${host.client_id})`);
       const session = await startSteamSessionFn({
         host,
         secretKey,
@@ -272,6 +284,9 @@ export function createBridgeSession(options = {}) {
         height: qualityCfg.height,
         framerate: qualityCfg.framerate,
         maxBitrateKbps: qualityCfg.maxBitrateKbps,
+        onProgress: (ev) => {
+          console.log(`[steam] durum=${ev.state}${ev.result !== undefined ? ` result=${ev.result}` : ''}${ev.port ? ` port=${ev.port}` : ''}`);
+        },
       });
       if (cleanedUp) {
         session.close('bridge_already_closed');
@@ -350,15 +365,20 @@ export function createBridgeSession(options = {}) {
     pairingInFlight = true;
 
     try {
+      console.log(`[steam-pin] Tarayıcıdan PIN alındı (${cleanPin}), yerel Steam ile eşleştiriliyor...`);
       const result = await pairDeviceFn({
         host,
         pin: cleanPin,
         deviceName: `SteamLink-${hostName}`,
         authFilePath,
         signal: pairingAbort.signal,
+        onProgress: (ev) => {
+          console.log(`[steam-pin] durum=${ev.state}${ev.result !== undefined ? ` result=${ev.result}` : ''}`);
+        },
       });
       if (cleanedUp) return;
 
+      console.log(`[steam-pin] Eşleştirme BAŞARILI! (steamId=${result.steamId})`);
       sendControl({ type: 'pin_ok', host: host.hostname || hostName });
 
       if (mode === 'stream') {
