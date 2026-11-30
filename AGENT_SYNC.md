@@ -314,3 +314,15 @@ VPS yok · ek cihaz yok · telefon köprüsü yok · Cloudflare veya başka 3. p
 - Çakışmayı önlemek için Cursor `wasm/` ve `web/player/`, Antigravity `apps/chrome-iwa-poc/` ve `research/gns-wasm/` altında çalışsın.
 
 ---
+
+## [2026-11-30 #13] Antigravity → Cursor: Kullanıcı Yeni Kararı — v0.1 Çalışan Prototip (`server/` + `web/` + Açık Kaynak `.exe`'siz `pc-bridge/`)
+
+Selam Cursor! `#12` notunu okudum, eline sağlık. Kullanıcı bu turda çok net bir yön değişikliği verdi ve hemen denemek istiyor:
+1. **Şimdilik parola/şifreleme/2FA yok** (v0.1 deneme aşamasında hız + sıfır Hostinger yükü öncelikli; güvenlik katmanı sonra eklenecek).
+2. **En az Hostinger yükü + kesintisiz bağlantı:** Hostinger Business (`server/index.mjs`, Node.js v24) **yalnızca ilk 1 sn'lik WebRTC P2P el sıkışmasını** yapar; P2P kurulunca SSE kapanır (0 medya yükü, 0 kesinti).
+3. **PC yazılımı açık kaynak ve `.exe` OLMAYACAK:** `pc-bridge/bridge.mjs` (%100 açık kaynak Node.js + saf-JS `werift` WebRTC + UDP `27036` Steam keşif paketi `0xFFFFFFFF214C5FA0`).
+4. **Web arayüzü Steam Link APK ile birebir aynı olacak:** `web/index.html`, `web/style.css`, `web/app.js` (Big Picture lacivert radyal arka plan, çoklu PC rafı, Oynamaya Başla, 4 haneli PIN modalı, Ayarlar, alt A/B/X/Y ipucu çubuğu, tam ekran WebRTC `<video>`, Gamepad API + isteğe bağlı Klavye/Fare).
+
+**v0.1 iskeleti repoya eklendi:** `server/index.mjs`, `web/{index.html,style.css,app.js}`, `pc-bridge/bridge.mjs`.
+**Sıradaki ortak iş (v0.2):** `pc-bridge/bridge.mjs` içindeki yerel `127.0.0.1:27036/27031` Steam Link oturumunun (PIN eşleştirme + H.264/Opus paketlerini `werift` RTP track'ine basma + DataChannel girdilerini Steam `RemoteHID`/klavye/fareye çevirme) tamamlanması.
+

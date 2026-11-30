@@ -2,38 +2,93 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'" />
-  <title>SteamLink-Tesla</title>
-  <style>
-    body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 20px; }
-    .wrap { max-width: 960px; margin: 0 auto; }
-    .card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-    button { background: #238636; color: #fff; border: 0; border-radius: 6px; padding: 10px 16px; font-size: 15px; cursor: pointer; }
-    button.sec { background: #30363d; }
-    input { background: #0d1117; color: #fff; border: 1px solid #30363d; border-radius: 6px; padding: 10px; font-size: 15px; }
-    video { width: 100%; background: #000; border-radius: 8px; aspect-ratio: 16/9; }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Steam Link</title>
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <div class="wrap">
-    <h2>SteamLink-Tesla (WebRTC + Steam Link)</h2>
-    <div class="card">
-      <div class="row">
-        <button id="btnRefresh">PC Listesini Yenile</button>
-        <label><input type="checkbox" id="chkKbMouse" /> Klavye / Fare Aktif</label>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot">S</div>
+        <span>STEAM LINK</span>
       </div>
-      <div id="hostList" style="margin-top:12px;">Henüz PC aranmadı...</div>
-    </div>
-    <div class="card" id="pinCard" style="display:none;">
-      <div class="row">
-        <input id="pinInput" type="password" maxlength="6" placeholder="Steam 4 haneli PIN" />
-        <button id="btnPair">Eşleştir ve Bağlan</button>
+      <div class="status-pills">
+        <div class="pill" id="pillNet">Ağ: Hazır</div>
+        <div class="pill" id="pillPad">Kol: Bekleniyor</div>
+        <button class="icon-btn" id="btnSettings" title="Ayarlar">⚙</button>
       </div>
-    </div>
-    <video id="remoteVideo" autoplay playsinline></video>
+    </header>
+
+    <main class="center">
+      <div class="shelf" id="hostShelf">
+        <div class="host-card">
+          <div class="host-icon">🖥️</div>
+          <div class="host-name">Bilgisayar Aranıyor...</div>
+          <div class="host-meta">PC köprüsü bekleniyor</div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn-play" id="btnPlay" disabled>Oynamaya Başla</button>
+        <button class="btn-secondary" id="btnPin">PIN ile Eşleştir</button>
+        <button class="btn-secondary" id="btnRefresh">Yenile</button>
+      </div>
+
+      <div class="status-line" id="statusLine"></div>
+    </main>
+
+    <footer class="hintbar">
+      <div class="hint"><span class="badge a">A</span> Oynamaya Başla</div>
+      <div class="hint"><span class="badge x">X</span> Ayarlar</div>
+      <div class="hint"><span class="badge y">Y</span> Bilgisayarları Yenile</div>
+      <div class="hint"><span class="badge b">B</span> Geri / Kapat</div>
+    </footer>
   </div>
+
+  <!-- Steam Link 4 Haneli PIN Modalı (APK ile birebir akış: istemci üretir, PC Steam'e girilir) -->
+  <div class="modal-backdrop" id="pinModal">
+    <div class="modal">
+      <h3>Bilgisayar Eşleştirme</h3>
+      <p>Evdeki bilgisayarınızda Steam penceresinde açılan kutuya aşağıdaki 4 haneli PIN kodunu girin:</p>
+      <div class="pin-box" id="pinDisplay">----</div>
+      <div class="actions">
+        <button class="btn-secondary" id="btnClosePin">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ayarlar Modalı -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <h3>Steam Link Ayarları</h3>
+      <div class="setting-row">
+        <span>Klavye ve Fare Girişi</span>
+        <input type="checkbox" id="chkKbMouse" checked />
+      </div>
+      <div class="setting-row">
+        <span>Görüntü Kalitesi</span>
+        <select id="selQuality">
+          <option value="balanced">Dengeli (1080p / 60 FPS)</option>
+          <option value="fast">Hızlı (720p / 60 FPS)</option>
+          <option value="beautiful">Güzel (1080p / Yüksek Bitrate)</option>
+        </select>
+      </div>
+      <div class="actions" style="margin-top:18px;">
+        <button class="btn-secondary" id="btnCloseSettings">Tamam</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tam Ekran WebRTC Akış Görünümü -->
+  <div class="stream-view" id="streamView">
+    <video id="remoteVideo" autoplay playsinline></video>
+    <div class="stream-hud">
+      <span id="streamStats">WebRTC P2P Bağlı</span>
+      <button id="btnDisconnect">Bağlantıyı Kes</button>
+    </div>
+  </div>
+
   <script type="module" src="./app.js"></script>
 </body>
 </html>

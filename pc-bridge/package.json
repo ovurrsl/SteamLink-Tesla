@@ -1,0 +1,16 @@
+{
+  "name": "steamlink-tesla-pc-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "bridge.mjs",
+  "scripts": {
+    "start": "node bridge.mjs"
+  },
+  "dependencies": {
+    "werift": "^0.22.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
