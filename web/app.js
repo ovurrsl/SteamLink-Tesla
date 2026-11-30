@@ -139,6 +139,15 @@ async function startWebRtcSession(mode = 'stream') {
     } else if (msg.type === 'pin_code') {
       pinDisplay.textContent = msg.payload.pin;
       pinModal.classList.add('open');
+      setStatus('Windows Steam penceresinde açılan kutuya bu 4 haneli PIN kodunu girin.');
+    } else if (msg.type === 'pin_result') {
+      pinModal.classList.remove('open');
+      if (roomEs) { roomEs.close(); roomEs = null; }
+      if (msg.payload.ok) {
+        setStatus('✓ Steam başarıyla eşleştirildi! Artık Oynamaya Başla diyebilirsiniz.');
+      } else {
+        setStatus('Eşleştirme hatası: ' + (msg.payload.error || 'bilinmeyen hata'));
+      }
     }
   });
 
@@ -147,6 +156,8 @@ async function startWebRtcSession(mode = 'stream') {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ hostId: selectedHostId, roomId, mode }),
   });
+
+  if (mode === 'pair') return;
 
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
@@ -230,8 +241,7 @@ window.addEventListener('gamepaddisconnected', () => {
 
 btnPlay.addEventListener('click', () => startWebRtcSession('stream'));
 btnPin.addEventListener('click', () => {
-  const pin = String(Math.floor(1000 + Math.random() * 9000));
-  pinDisplay.textContent = pin;
+  pinDisplay.textContent = '....';
   pinModal.classList.add('open');
   startWebRtcSession('pair');
 });

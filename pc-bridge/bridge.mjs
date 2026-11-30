@@ -13,6 +13,7 @@ import dgram from 'node:dgram';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } from 'werift';
+import { startSteamPinPairing, loadSavedCreds } from './steam-auth.mjs';
 
 const args = process.argv.slice(2);
 const serverIdx = args.indexOf('--server');
@@ -105,8 +106,40 @@ async function listenSse(url, onEvent) {
   }
 }
 
-async function handleSession(roomId) {
-  console.log(`[session] Yeni tarayıcı oturumu: ${roomId}`);
+async function handleSession(roomId, mode = 'stream') {
+  console.log(`[session] Yeni tarayıcı oturumu: ${roomId} (mod=${mode})`);
+
+  if (mode === 'pair') {
+    const { pin, promise } = startSteamPinPairing({
+      deviceName: 'SteamLink-Tesla',
+      onProgress: (msg) => console.log('[steam-pin]', msg),
+    });
+    console.log(`[steam-pin] Tarayıcıya PIN gönderildi: ${pin} — Windows Steam penceresinde bu kodu girin!`);
+    await fetch(`${SERVER_URL}/api/room/signal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, from: 'host', type: 'pin_code', payload: { pin } }),
+    }).catch(() => {});
+
+    try {
+      const creds = await promise;
+      console.log(`[steam-pin] BAŞARILI! Steam eşleştirildi (steamId=${creds.steamId})`);
+      await fetch(`${SERVER_URL}/api/room/signal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId, from: 'host', type: 'pin_result', payload: { ok: true, steamId: creds.steamId } }),
+      }).catch(() => {});
+    } catch (e) {
+      console.error('[steam-pin] HATA:', e.message);
+      await fetch(`${SERVER_URL}/api/room/signal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId, from: 'host', type: 'pin_result', payload: { ok: false, error: e.message } }),
+      }).catch(() => {});
+    }
+    return;
+  }
+
   const pc = new RTCPeerConnection({
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   });
@@ -185,11 +218,13 @@ async function handleSession(roomId) {
   }
 }
 
-console.log(`SteamLink-Tesla Açık Kaynak PC Köprüsü v0.1`);
+console.log(`SteamLink-Tesla Açık Kaynak PC Köprüsü v0.2`);
 console.log(`PC: ${HOST_NAME} (${HOST_ID}) | Sunucu: ${SERVER_URL}`);
+const saved = loadSavedCreds();
+console.log(`Steam Eşleşme Durumu: ${saved ? `EŞLEŞMİŞ (steamId=${saved.steamId})` : 'Henüz eşleşmedi (tarayıcıdan PIN ile Eşleştir)'}`);
 await sendHeartbeat();
 console.log(`Yerel Steam (UDP 27036): ${steamFound ? 'BULUNDU!' : 'Henüz yanıt yok (Steam açık mı?)'}`);
 setInterval(sendHeartbeat, 20_000);
 listenSse(`${SERVER_URL}/api/host/events?hostId=${HOST_ID}`, (ev, data) => {
-  if (ev === 'session_start' && data.roomId) handleSession(data.roomId);
+  if (ev === 'session_start' && data.roomId) handleSession(data.roomId, data.mode);
 });
