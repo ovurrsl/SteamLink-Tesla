@@ -1,0 +1,13 @@
+{
+  "name": "steamlink-tesla-hostinger-probe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "probe_node.mjs",
+  "scripts": {
+    "start": "node probe_node.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

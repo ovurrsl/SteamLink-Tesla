@@ -1,8 +1,12 @@
-// Hostinger Node.js Web App Yetenek Testi (Sıfır bağımlılık, sıfır Cloudflare, sıfır 3. parti)
-// Testler:
-//   1) Süreç RAM'de kalıcı mı? (bootId + requestCount — 105 sn kesintisiz SSE devri için şart)
-//   2) Giden ham UDP (dgram -> port 19302 STUN) açık mı?
-//   3) LiteSpeed proxy chunked/SSE akışını tamponlamadan (<50 ms) iletiyor mu?
+// Hostinger Business Web Hosting (Node.js Web App) Tam Yetenek Testi
+// Sıfır bağımlılık, sıfır Cloudflare, sıfır 3. parti üyelik.
+//
+// Ölçülen 5 kritik madde:
+//   1) Süreç RAM'de kalıcı mı? (boot_id + persistent_udp_port — 105 sn kesintisiz SSE devri için şart)
+//   2) Giden ham UDP (dgram -> stun.l.google.com:19302) gerçekten açık mı? (OLMAZSA OLMAZ)
+//   3) Steam CM listesi (GetCMListForConnect) ve giden WebSocket (wss://<cm>/remoteplay/) açılıyor mu?
+//   4) LiteSpeed proxy SSE / chunked yanıtı tamponlamadan (<50 ms) anlık iletiyor mu?
+//   5) Hostinger CDN / önbellek başlıkları araya giriyor mu?
 
 import http from 'node:http';
 import dgram from 'node:dgram';
@@ -14,7 +18,6 @@ const bootId = crypto.randomBytes(4).toString('hex');
 const startedAt = new Date().toISOString();
 let requestCount = 0;
 
-// Uzun ömürlü süreçte UDP soketini RAM'de tutma testi
 let persistentSocket = null;
 let persistentBoundPort = null;
 
@@ -53,9 +56,9 @@ async function testUdpStun(host = 'stun.l.google.com', port = 19302) {
         port,
         local_udp_port: persistentBoundPort,
         rtt_ms: Math.round(performance.now() - t0),
-        note: 'UDP yaniti gelmedi (Hostinger firewall giden UDP paketlerini engelliyor olabilir)',
+        note: 'UDP yaniti gelmedi (Hostinger guvenlik duvari giden ham UDP paketlerini dusuruyor!)',
       });
-    }, 2000);
+    }, 2500);
 
     function onMsg(msg) {
       if (done) return;
@@ -87,6 +90,54 @@ async function testUdpStun(host = 'stun.l.google.com', port = 19302) {
   });
 }
 
+async function testSteamCmAndWs() {
+  const t0 = performance.now();
+  try {
+    const res = await fetch(
+      'https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=websockets',
+      { signal: AbortSignal.timeout(5000) }
+    );
+    const data = await res.json();
+    const list = data?.response?.serverlist || [];
+    const sample = list[0]?.endpoint || null;
+    const apiMs = Math.round(performance.now() - t0);
+
+    let wsResult = { tested: false, note: 'Node 22+ WebSocket bulunamadi veya CM yok' };
+    if (sample && typeof globalThis.WebSocket === 'function') {
+      const wsUrl = `wss://${sample}/remoteplay/`;
+      const wt0 = performance.now();
+      wsResult = await new Promise((resolve) => {
+        let settled = false;
+        const ws = new globalThis.WebSocket(wsUrl);
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          try { ws.close(); } catch {}
+          resolve({ tested: true, ok: false, url: wsUrl, error: 'timeout (4s)' });
+        }, 4000);
+        ws.addEventListener('open', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const ms = Math.round(performance.now() - wt0);
+          try { ws.close(); } catch {}
+          resolve({ tested: true, ok: true, url: wsUrl, handshake_ms: ms });
+        });
+        ws.addEventListener('error', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve({ tested: true, ok: false, url: wsUrl, error: 'WebSocket acilamadi' });
+        });
+      });
+    }
+
+    return { ok: list.length > 0, api_ms: apiMs, cm_count: list.length, sample_cm: sample, outgoing_ws: wsResult };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   requestCount++;
   const url = new URL(req.url || '/', 'http://localhost');
@@ -113,13 +164,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/json') {
-    let udpResult;
-    try {
-      udpResult = await testUdpStun();
-    } catch (e) {
-      udpResult = { ok: false, error: String(e) };
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    const [udpResult, steamResult] = await Promise.all([
+      testUdpStun().catch((e) => ({ ok: false, error: String(e) })),
+      testSteamCmAndWs(),
+    ]);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-LiteSpeed-Cache-Control': 'no-cache',
+    });
     res.end(JSON.stringify({
       node_version: process.version,
       boot_id: bootId,
@@ -127,33 +180,37 @@ const server = http.createServer(async (req, res) => {
       request_count_in_same_process: requestCount,
       persistent_udp_port: persistentBoundPort,
       udp_stun_19302: udpResult,
+      steam_cm_and_ws: steamResult,
     }, null, 2));
     return;
   }
 
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(`<!doctype html><html lang="tr"><meta charset="utf-8"><title>Hostinger Node.js Probe</title>
-<body style="font-family:system-ui;background:#111;color:#eee;max-width:780px;margin:24px auto;padding:0 16px">
-<h2>Hostinger Node.js Yetenek Testi (Sıfır Cloudflare)</h2>
-<button onclick="runJson()">1. Kalıcı Süreç + Giden UDP Testi (2 kez bas!)</button>
-<button onclick="runSse()">2. SSE Tamponlama Testi (2 sn)</button>
-<pre id="out" style="background:#1d1d1d;padding:14px;border-radius:8px">Hazır...</pre>
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(`<!doctype html><html lang="tr"><meta charset="utf-8"><title>Hostinger Business Node.js Testi</title>
+<body style="font-family:system-ui;background:#111;color:#eee;max-width:820px;margin:24px auto;padding:0 16px">
+<h2>Hostinger Business Web Hosting — Tam Yetenek Testi</h2>
+<p>1. butona <b>2 kez</b> bas (<code>boot_id</code> ve <code>persistent_udp_port</code> ayni kalmali), sonra 2. butona bas.</p>
+<button onclick="runJson()" style="padding:10px 16px;font-size:15px;cursor:pointer;margin-right:8px">1. Kalıcı Süreç + Giden UDP + Steam WS Testi</button>
+<button onclick="runSse()" style="padding:10px 16px;font-size:15px;cursor:pointer">2. SSE Akış / Tamponlama Testi (2 sn)</button>
+<pre id="out" style="background:#1d1d1d;padding:14px;border-radius:8px;overflow-x:auto;margin-top:16px">Hazır...</pre>
 <script>
 const out = document.getElementById('out');
 async function runJson(){
-  out.textContent = 'Çalışıyor...';
+  out.textContent = 'Test çalışıyor (UDP 19302 + Steam CM/WSS)...';
   const r = await fetch('/json', { cache: 'no-store' });
-  out.textContent = await r.text();
+  const hcdn = r.headers.get('x-hcdn-cache-status');
+  const txt = await r.text();
+  out.textContent = (hcdn ? '[UYARI] Hostinger CDN aktif (x-hcdn-cache-status=' + hcdn + ') - bu subdomainde CDN kapatilmali!\\n\\n' : '') + txt;
 }
 function runSse(){
-  out.textContent = 'SSE başladı...\\n';
+  out.textContent = 'SSE başladı (her 200 ms bir satır gelmeli)...\\n';
   const t0 = performance.now(), times = [];
   const es = new EventSource('/sse');
   es.onmessage = e => { const dt = Math.round(performance.now()-t0); times.push(dt); out.textContent += '[+'+dt+' ms] '+e.data+'\\n'; };
   es.addEventListener('done', () => {
     es.close();
     const span = times.length > 1 ? times[times.length-1]-times[0] : 0;
-    out.textContent += '\\n' + (span >= 1200 ? 'SONUC: GERCEK ZAMANLI SSE ACIK!' : 'SONUC: UYARI - LiteSpeed tamponluyor!') + '\\n';
+    out.textContent += '\\n' + (span >= 1200 ? 'SONUC: GERCEK ZAMANLI SSE ACIK (tamponlama yok!)' : 'SONUC: UYARI - LiteSpeed/CDN yaniti tamponluyor!') + '\\n';
   });
   es.onerror = () => { es.close(); out.textContent += '\\nSSE hatasi!\\n'; };
 }
