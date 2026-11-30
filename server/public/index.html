@@ -4,39 +4,70 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Steam Link</title>
-  <link rel="stylesheet" href="./style.css?v=0.4.0" />
+  <link rel="stylesheet" href="./style.css?v=0.5.0" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-dot">S</div>
-        <span>STEAM LINK</span>
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="slBadgeGrad" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#66c0f4" />
+                <stop offset="100%" stop-color="#1467b3" />
+              </linearGradient>
+            </defs>
+            <circle cx="18" cy="18" r="17" fill="url(#slBadgeGrad)" />
+            <circle cx="23.2" cy="13.2" r="4.6" stroke="#ffffff" stroke-width="2.2" />
+            <circle cx="23.2" cy="13.2" r="1.8" fill="#ffffff" />
+            <circle cx="13.5" cy="23.5" r="3.4" stroke="#ffffff" stroke-width="2.2" />
+            <path d="M19.3 15.8L15.6 20.8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" />
+            <path d="M8.2 19.8L12.6 22.3" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" />
+          </svg>
+        </div>
+        <span class="brand-title">STEAM LINK</span>
       </div>
-      <form class="user-key-bar" id="userKeyForm" autocomplete="off">
-        <label class="user-key-label" for="userKeyInput">Kullanıcı Kodu</label>
-        <input
-          class="user-key-input"
-          id="userKeyInput"
-          type="text"
-          maxlength="48"
-          placeholder="ör. ali-pc"
-          aria-label="Kullanıcı Kodu"
-          spellcheck="false"
-        />
-        <button class="user-key-btn" id="btnConnectUser" type="submit">Bağlan</button>
-      </form>
-      <div class="status-pills">
-        <div class="pill" id="pillNet">Ağ: Hazır</div>
-        <div class="pill" id="pillPad">Kol: Bekleniyor</div>
-        <button class="icon-btn" id="btnSettings" type="button" title="Ayarlar" aria-label="Ayarlar">⚙</button>
+
+      <div class="topbar-right">
+        <form class="user-key-bar" id="userKeyForm" autocomplete="off">
+          <label class="user-key-label" for="userKeyInput">Kullanıcı Kodu</label>
+          <input
+            class="user-key-input"
+            id="userKeyInput"
+            type="text"
+            maxlength="48"
+            placeholder="ör. ali-pc"
+            aria-label="Kullanıcı Kodu"
+            spellcheck="false"
+          />
+          <button class="user-key-btn" id="btnConnectUser" type="submit">Bağlan</button>
+        </form>
+
+        <div class="status-pills">
+          <div class="pill" id="pillNet">Ağ: Hazır</div>
+          <div class="pill" id="pillPad">Kol: Bekleniyor</div>
+          <button class="icon-btn" id="btnSettings" type="button" title="Ayarlar" aria-label="Ayarlar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.2" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+          </button>
+        </div>
       </div>
     </header>
 
     <main class="center">
       <div class="shelf" id="hostShelf" role="region" aria-label="Bilgisayarlar">
         <div class="host-card">
-          <div class="host-icon">🖥️</div>
+          <div class="host-icon" aria-hidden="true">
+            <svg class="monitor-svg" viewBox="0 0 96 76" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="8" y="6" width="80" height="50" rx="5" fill="#0d1724" stroke="#66c0f4" stroke-opacity="0.45" stroke-width="2.5" />
+              <rect x="13" y="11" width="70" height="40" rx="2.5" fill="#172b42" />
+              <path d="M40 56L37 66H59L56 56" fill="#2b4562" />
+              <rect x="28" y="65" width="40" height="4" rx="2" fill="#4f6d8e" />
+            </svg>
+          </div>
           <div class="host-name">Bilgisayar Aranıyor...</div>
           <div class="host-meta">PC köprüsü bekleniyor</div>
         </div>
@@ -59,7 +90,7 @@
     </footer>
   </div>
 
-  <!-- Steam Link 4 Haneli PIN Modalı (DataChannel pin_required / pin_submit / pin_ok / pin_error) -->
+  <!-- Steam Link 4 Haneli PIN Modalı (z-index: 60 ile her zaman en üstte) -->
   <dialog class="modal-dialog" id="pinModal" closedby="closerequest" aria-labelledby="pinTitle">
     <div class="modal-surface">
       <div class="modal-header">
@@ -88,187 +119,299 @@
     </div>
   </dialog>
 
-  <!-- Steam Link 1.4.9 APK Sekmeli Ayarlar Modalı -->
-  <dialog class="modal-dialog sl-settings-dialog" id="settingsModal" closedby="any" aria-labelledby="settingsTitle">
-    <div class="modal-surface settings-surface">
-      <div class="modal-header">
-        <h1 id="settingsTitle">Steam Link Ayarları</h1>
-        <button class="icon-btn modal-close-x" id="btnCloseSettingsX" type="button" aria-label="Ayarları Kapat">✕</button>
-      </div>
+  <!-- Tam Ekran Steam Link 1.4.9 APK / TV Ayarlar Ekranı (#settingsView, z-index: 40) -->
+  <section class="settings-view" id="settingsView" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+    <div class="settings-shell">
+      <div class="settings-body">
+        <aside class="settings-sidebar">
+          <div class="settings-sidebar-head">
+            <div class="brand-badge brand-badge-sm" aria-hidden="true">
+              <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="18" cy="18" r="17" fill="#1a9fff" />
+                <circle cx="23.2" cy="13.2" r="4.6" stroke="#ffffff" stroke-width="2.2" />
+                <circle cx="23.2" cy="13.2" r="1.8" fill="#ffffff" />
+                <circle cx="13.5" cy="23.5" r="3.4" stroke="#ffffff" stroke-width="2.2" />
+                <path d="M19.3 15.8L15.6 20.8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" />
+                <path d="M8.2 19.8L12.6 22.3" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" />
+              </svg>
+            </div>
+            <h1 id="settingsTitle">Ayarlar</h1>
+          </div>
 
-      <div class="settings-tabs">
-        <div class="tablist" id="settingsTablist" role="tablist" aria-label="Steam Link Ayar Sekmeleri">
-          <button type="button" class="tab-btn" role="tab" id="tab-stream" aria-selected="true" tabindex="0" data-tab="stream">Yayın</button>
-          <button type="button" class="tab-btn" role="tab" id="tab-audio" aria-selected="false" tabindex="-1" data-tab="audio">Ses</button>
-          <button type="button" class="tab-btn" role="tab" id="tab-controller" aria-selected="false" tabindex="-1" data-tab="controller">Kontrolcü</button>
-          <button type="button" class="tab-btn" role="tab" id="tab-network" aria-selected="false" tabindex="-1" data-tab="network">Ağ</button>
+          <div class="settings-tablist" id="settingsTablist" role="tablist" aria-orientation="vertical" aria-label="Steam Link Ayar Kategorileri">
+            <button type="button" class="settings-tab-btn" role="tab" id="tab-computer" aria-selected="true" tabindex="0" data-tab="computer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+              <span>Bilgisayar</span>
+            </button>
+            <button type="button" class="settings-tab-btn" role="tab" id="tab-stream" aria-selected="false" tabindex="-1" data-tab="stream">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <span>Yayın</span>
+            </button>
+            <button type="button" class="settings-tab-btn" role="tab" id="tab-audio" aria-selected="false" tabindex="-1" data-tab="audio">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+              <span>Ses</span>
+            </button>
+            <button type="button" class="settings-tab-btn" role="tab" id="tab-controller" aria-selected="false" tabindex="-1" data-tab="controller">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 12h4M9 10v4M15.5 11.5h.01M17.5 13.5h.01"/></svg>
+              <span>Kontrolcü</span>
+            </button>
+            <button type="button" class="settings-tab-btn" role="tab" id="tab-network" aria-selected="false" tabindex="-1" data-tab="network">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+              <span>Ağ</span>
+            </button>
+          </div>
+
+          <div class="settings-sidebar-foot">
+            <button type="button" class="settings-back-btn" id="btnCloseSettings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+              <span>Geri</span>
+            </button>
+          </div>
+        </aside>
+
+        <div class="settings-main">
+          <div class="settings-panels">
+            <!-- Sekme 1: Bilgisayar -->
+            <div role="tabpanel" id="panel-computer" aria-labelledby="tab-computer">
+              <div class="tab-panel-body">
+                <div class="panel-heading">
+                  <h2>Bilgisayar</h2>
+                  <p>Bağlı bilgisayarınızı yönetin, eşleştirin veya listeyi yenileyin.</p>
+                </div>
+
+                <div class="settings-card computer-summary-card">
+                  <div class="computer-summary-left">
+                    <div class="computer-summary-icon" id="settingsPcIcon" aria-hidden="true"></div>
+                    <div class="computer-summary-info">
+                      <div class="computer-summary-name" id="settingsPcName">Bilgisayar Seçilmedi</div>
+                      <div class="computer-summary-status" id="settingsPcStatus">○ Bağlı PC Yok</div>
+                    </div>
+                  </div>
+                  <div class="computer-summary-key">
+                    <span class="summary-key-label">Kullanıcı Kodu</span>
+                    <span class="summary-key-val" id="settingsUserKey">Tanımlı Değil</span>
+                  </div>
+                </div>
+
+                <div class="settings-card">
+                  <div class="setting-row">
+                    <div class="setting-label">
+                      <span>Hızlı İşlemler</span>
+                      <small>Seçili bilgisayar ile PIN eşleştirmesi başlatın veya açık bilgisayarları tarayın</small>
+                    </div>
+                    <div class="computer-actions-row">
+                      <button class="btn-play btn-settings-action" id="btnSettingsPin" type="button" disabled>PIN ile Eşleştir</button>
+                      <button class="btn-secondary" id="btnSettingsRefresh" type="button">Bilgisayarları Yenile</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="settings-card" id="settingsHostListCard" hidden>
+                  <div class="setting-row setting-row-col">
+                    <div class="setting-label">
+                      <span>Bulunan Bilgisayarlar</span>
+                      <small>Yayın yapmak istediğiniz bilgisayarı seçin</small>
+                    </div>
+                    <div class="settings-host-list" id="settingsHostList"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sekme 2: Yayın -->
+            <div role="tabpanel" id="panel-stream" aria-labelledby="tab-stream" hidden>
+              <div class="tab-panel-body">
+                <div class="panel-heading">
+                  <h2>Yayın</h2>
+                  <p>Görüntü kalitesi, çözünürlük, kare hızı ve bant genişliği sınırını ayarlayın.</p>
+                </div>
+
+                <div class="settings-card">
+                  <div class="setting-row">
+                    <label class="setting-label" for="selQuality">
+                      <span>Yayın Ön Ayarı</span>
+                      <small>Hız veya görüntü netliği dengesini seçin</small>
+                    </label>
+                    <select id="selQuality" class="sl-select">
+                      <option value="fast">Hızlı (720p / 60 FPS)</option>
+                      <option value="balanced">Dengeli (1080p / 60 FPS)</option>
+                      <option value="beautiful">Güzel (1080p / Yüksek Bitrate)</option>
+                      <option value="custom">Özel</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
+                    <label class="setting-label" for="selResolution">
+                      <span>Çözünürlük</span>
+                      <small>Hedef akış boyutu</small>
+                    </label>
+                    <select id="selResolution" class="sl-select">
+                      <option value="1280x720">1280×720 (720p)</option>
+                      <option value="1920x1080">1920×1080 (1080p)</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row">
+                    <label class="setting-label" for="selFps">
+                      <span>Kare Hızı (FPS)</span>
+                      <small>Saniyedeki kare sayısı</small>
+                    </label>
+                    <select id="selFps" class="sl-select">
+                      <option value="30">30 FPS</option>
+                      <option value="60">60 FPS</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row setting-row-range">
+                    <div class="setting-range-head">
+                      <label class="setting-label" for="rngBitrate">
+                        <span>Bit Hızı Sınırı</span>
+                        <small>Ağ bağlantınıza göre 5–50 Mbps</small>
+                      </label>
+                      <span class="range-value" id="valBitrate">20 Mbps</span>
+                    </div>
+                    <input type="range" id="rngBitrate" min="5" max="50" step="1" value="20" aria-valuetext="20 Mbps" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sekme 3: Ses -->
+            <div role="tabpanel" id="panel-audio" aria-labelledby="tab-audio" hidden>
+              <div class="tab-panel-body">
+                <div class="panel-heading">
+                  <h2>Ses</h2>
+                  <p>Ayrılmış sıfır tamponlu Opus ses çıkışını ve gecikme hedefini yapılandırın.</p>
+                </div>
+
+                <div class="settings-card">
+                  <div class="setting-row">
+                    <label class="setting-label" for="chkAudioEnabled">
+                      <span>Ses Aktif</span>
+                      <small>Kapatıldığında PC ses RTP gönderimi de durdurulur</small>
+                    </label>
+                    <input type="checkbox" id="chkAudioEnabled" switch checked />
+                  </div>
+
+                  <div class="setting-row setting-row-range">
+                    <div class="setting-range-head">
+                      <label class="setting-label" for="rngVolume">
+                        <span>Ses Seviyesi</span>
+                        <small>Oynatıcı çıkış düzeyi</small>
+                      </label>
+                      <span class="range-value" id="valVolume">100%</span>
+                    </div>
+                    <input type="range" id="rngVolume" min="0" max="100" step="1" value="100" aria-valuetext="100%" />
+                  </div>
+
+                  <div class="setting-row">
+                    <label class="setting-label" for="chkLowLatencyAudio">
+                      <span>Düşük Gecikmeli Ses</span>
+                      <small>Opus 48 kHz stereo; jitter tamponunu en aza indirir (playoutDelayHint = 0)</small>
+                    </label>
+                    <input type="checkbox" id="chkLowLatencyAudio" switch checked />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sekme 4: Kontrolcü -->
+            <div role="tabpanel" id="panel-controller" aria-labelledby="tab-controller" hidden>
+              <div class="tab-panel-body">
+                <div class="panel-heading">
+                  <h2>Kontrolcü</h2>
+                  <p>Oyun kolu, dokunmatik sanal kontrolcü ve klavye/fare davranışını düzenleyin.</p>
+                </div>
+
+                <div class="settings-card">
+                  <div class="setting-row">
+                    <label class="setting-label" for="chkKbMouse">
+                      <span>Klavye ve Fare Girişi</span>
+                      <small>Yayın sırasında klavye/fare olaylarını PC'ye ilet</small>
+                    </label>
+                    <input type="checkbox" id="chkKbMouse" switch checked />
+                  </div>
+
+                  <div class="setting-row setting-row-range">
+                    <div class="setting-range-head">
+                      <label class="setting-label" for="rngDeadzone">
+                        <span>Analog Ölü Bölge</span>
+                        <small>Fiziksel ve dokunmatik çubuk sapmalarını filtreler</small>
+                      </label>
+                      <span class="range-value" id="valDeadzone">8%</span>
+                    </div>
+                    <input type="range" id="rngDeadzone" min="0" max="30" step="1" value="8" aria-valuetext="8%" />
+                  </div>
+
+                  <div class="setting-row">
+                    <label class="setting-label" for="chkRumble">
+                      <span>Titreşim (Rumble)</span>
+                      <small>Oyundan gelen dual-rumble titreşimlerini oyun koluna aktar</small>
+                    </label>
+                    <input type="checkbox" id="chkRumble" switch checked />
+                  </div>
+
+                  <div class="setting-row">
+                    <label class="setting-label" for="selTouchMode">
+                      <span>Dokunmatik Kontrolcü</span>
+                      <small>Otomatik mod fiziksel kol bağlandığında gizler</small>
+                    </label>
+                    <select id="selTouchMode" class="sl-select">
+                      <option value="auto">Otomatik</option>
+                      <option value="on">Her Zaman Açık</option>
+                      <option value="off">Kapalı</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row setting-row-range">
+                    <div class="setting-range-head">
+                      <label class="setting-label" for="rngTouchOpacity">
+                        <span>Dokunmatik Saydamlık</span>
+                        <small>Ekran üstü sanal kontrolcü görünürlüğü</small>
+                      </label>
+                      <span class="range-value" id="valTouchOpacity">65%</span>
+                    </div>
+                    <input type="range" id="rngTouchOpacity" min="20" max="100" step="5" value="65" aria-valuetext="65%" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sekme 5: Ağ -->
+            <div role="tabpanel" id="panel-network" aria-labelledby="tab-network" hidden>
+              <div class="tab-panel-body">
+                <div class="panel-heading">
+                  <h2>Ağ</h2>
+                  <p>Hostinger sinyalleşme gecikmesini ve aktif ise WebRTC P2P / DataChannel gecikmesini canlı ölçer.</p>
+                </div>
+
+                <div class="settings-card">
+                  <div class="net-test-actions">
+                    <button class="btn-play btn-net-test" id="btnNetworkTest" type="button">Ağ Testini Başlat</button>
+                  </div>
+                  <div class="net-results" id="networkTestResult" aria-live="polite">
+                    <div class="net-placeholder">Sonuçları görmek için ağ testini başlatın.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-
-        <div class="tab-panels">
-          <!-- Sekme 1: Yayın -->
-          <div role="tabpanel" id="panel-stream" aria-labelledby="tab-stream">
-            <div class="tab-panel-body">
-              <div class="setting-row">
-                <label class="setting-label" for="selQuality">
-                  <span>Yayın Ön Ayarı</span>
-                  <small>Hız veya görüntü netliği dengesini seçin</small>
-                </label>
-                <select id="selQuality" class="sl-select">
-                  <option value="fast">Hızlı (720p / 60 FPS)</option>
-                  <option value="balanced">Dengeli (1080p / 60 FPS)</option>
-                  <option value="beautiful">Güzel (1080p / Yüksek Bitrate)</option>
-                  <option value="custom">Özel</option>
-                </select>
-              </div>
-
-              <div class="setting-row">
-                <label class="setting-label" for="selResolution">
-                  <span>Çözünürlük</span>
-                  <small>Hedef akış boyutu</small>
-                </label>
-                <select id="selResolution" class="sl-select">
-                  <option value="1280x720">1280×720 (720p)</option>
-                  <option value="1920x1080">1920×1080 (1080p)</option>
-                </select>
-              </div>
-
-              <div class="setting-row">
-                <label class="setting-label" for="selFps">
-                  <span>Kare Hızı (FPS)</span>
-                  <small>Saniyedeki kare sayısı</small>
-                </label>
-                <select id="selFps" class="sl-select">
-                  <option value="30">30 FPS</option>
-                  <option value="60">60 FPS</option>
-                </select>
-              </div>
-
-              <div class="setting-row setting-row-range">
-                <div class="setting-range-head">
-                  <label class="setting-label" for="rngBitrate">
-                    <span>Bit Hızı Sınırı</span>
-                    <small>Ağ bağlantınıza göre 5–50 Mbps</small>
-                  </label>
-                  <span class="range-value" id="valBitrate">20 Mbps</span>
-                </div>
-                <input type="range" id="rngBitrate" min="5" max="50" step="1" value="20" aria-valuetext="20 Mbps" />
-              </div>
-            </div>
-          </div>
-
-          <!-- Sekme 2: Ses -->
-          <div role="tabpanel" id="panel-audio" aria-labelledby="tab-audio" hidden>
-            <div class="tab-panel-body">
-              <div class="setting-row">
-                <label class="setting-label" for="chkAudioEnabled">
-                  <span>Ses Aktif</span>
-                  <small>Kapatıldığında PC ses RTP gönderimi de durdurulur</small>
-                </label>
-                <input type="checkbox" id="chkAudioEnabled" switch checked />
-              </div>
-
-              <div class="setting-row setting-row-range">
-                <div class="setting-range-head">
-                  <label class="setting-label" for="rngVolume">
-                    <span>Ses Seviyesi</span>
-                    <small>Oynatıcı çıkış düzeyi</small>
-                  </label>
-                  <span class="range-value" id="valVolume">100%</span>
-                </div>
-                <input type="range" id="rngVolume" min="0" max="100" step="1" value="100" aria-valuetext="100%" />
-              </div>
-
-              <div class="setting-row">
-                <label class="setting-label" for="chkLowLatencyAudio">
-                  <span>Düşük Gecikmeli Ses</span>
-                  <small>Opus 48 kHz stereo; jitter tamponunu en aza indirir (playoutDelayHint = 0)</small>
-                </label>
-                <input type="checkbox" id="chkLowLatencyAudio" switch checked />
-              </div>
-            </div>
-          </div>
-
-          <!-- Sekme 3: Kontrolcü -->
-          <div role="tabpanel" id="panel-controller" aria-labelledby="tab-controller" hidden>
-            <div class="tab-panel-body">
-              <div class="setting-row">
-                <label class="setting-label" for="chkKbMouse">
-                  <span>Klavye ve Fare Girişi</span>
-                  <small>Yayın sırasında klavye/fare olaylarını PC'ye ilet</small>
-                </label>
-                <input type="checkbox" id="chkKbMouse" switch checked />
-              </div>
-
-              <div class="setting-row setting-row-range">
-                <div class="setting-range-head">
-                  <label class="setting-label" for="rngDeadzone">
-                    <span>Analog Ölü Bölge</span>
-                    <small>Fiziksel ve dokunmatik çubuk sapmalarını filtreler</small>
-                  </label>
-                  <span class="range-value" id="valDeadzone">8%</span>
-                </div>
-                <input type="range" id="rngDeadzone" min="0" max="30" step="1" value="8" aria-valuetext="8%" />
-              </div>
-
-              <div class="setting-row">
-                <label class="setting-label" for="chkRumble">
-                  <span>Titreşim (Rumble)</span>
-                  <small>Oyundan gelen dual-rumble titreşimlerini oyun koluna aktar</small>
-                </label>
-                <input type="checkbox" id="chkRumble" switch checked />
-              </div>
-
-              <div class="setting-row">
-                <label class="setting-label" for="selTouchMode">
-                  <span>Dokunmatik Kontrolcü</span>
-                  <small>Otomatik mod fiziksel kol bağlandığında gizler</small>
-                </label>
-                <select id="selTouchMode" class="sl-select">
-                  <option value="auto">Otomatik</option>
-                  <option value="on">Her Zaman Açık</option>
-                  <option value="off">Kapalı</option>
-                </select>
-              </div>
-
-              <div class="setting-row setting-row-range">
-                <div class="setting-range-head">
-                  <label class="setting-label" for="rngTouchOpacity">
-                    <span>Dokunmatik Saydamlık</span>
-                    <small>Ekran üstü sanal kontrolcü görünürlüğü</small>
-                  </label>
-                  <span class="range-value" id="valTouchOpacity">65%</span>
-                </div>
-                <input type="range" id="rngTouchOpacity" min="20" max="100" step="5" value="65" aria-valuetext="65%" />
-              </div>
-            </div>
-          </div>
-
-          <!-- Sekme 4: Ağ -->
-          <div role="tabpanel" id="panel-network" aria-labelledby="tab-network" hidden>
-            <div class="tab-panel-body">
-              <p class="net-hint">
-                Hostinger sinyalleşme gecikmesini ve aktif ise WebRTC P2P / DataChannel gecikmesini canlı ölçer.
-              </p>
-              <div class="net-test-actions">
-                <button class="btn-play btn-net-test" id="btnNetworkTest" type="button">Ağ Testini Başlat</button>
-              </div>
-              <div class="net-results" id="networkTestResult" aria-live="polite">
-                <div class="net-placeholder">Sonuçları görmek için ağ testini başlatın.</div>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
-      <div class="modal-footer">
-        <button class="btn-secondary" id="btnCloseSettings" type="button">Tamam</button>
-      </div>
+      <footer class="hintbar settings-hintbar">
+        <div class="hint"><span class="badge a">A</span> Seç / Değiştir</div>
+        <div class="hint"><span class="badge bumper">LB / RB</span> Sekme Değiştir</div>
+        <div class="hint"><span class="badge b">B</span> Geri</div>
+      </footer>
     </div>
-  </dialog>
+  </section>
 
-  <!-- Tam Ekran WebRTC Akış Görünümü -->
+  <!-- Tam Ekran WebRTC Akış Görünümü (Ayrılmış Video + Ses Sinki) -->
   <div class="stream-view" id="streamView">
-    <video id="remoteVideo" autoplay playsinline></video>
+    <video id="remoteVideo" autoplay playsinline muted></video>
+    <audio id="remoteAudio" autoplay></audio>
+
     <div class="audio-overlay" id="audioOverlay" hidden>
       <button class="btn-unmute-overlay" id="btnUnmuteOverlay" type="button">
         🔊 Sesi Aç ve Oynat
@@ -277,7 +420,7 @@
     </div>
 
     <div class="stream-hud">
-      <span class="stream-stats" id="streamStats">ICE: bekleniyor | RTT: -- | --</span>
+      <span class="stream-stats" id="streamStats">ICE: bekleniyor | RTT: -- | -- | Ses: --</span>
       <button class="btn-hud-icon" id="btnTouchToggle" type="button" title="Dokunmatik Kontrolcüyü Aç / Kapat" aria-label="Dokunmatik Kontrolcüyü Aç / Kapat" aria-pressed="false">🎮</button>
       <button class="btn-hud-mute" id="btnMute" type="button" title="Sesi Aç / Kapat">🔊</button>
       <button class="btn-hud-disconnect" id="btnDisconnect" type="button">Bağlantıyı Kes</button>
@@ -338,6 +481,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=0.4.0"></script>
+  <script type="module" src="./app.js?v=0.5.0"></script>
 </body>
 </html>

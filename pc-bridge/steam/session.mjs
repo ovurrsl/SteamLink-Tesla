@@ -1875,20 +1875,26 @@ export class SteamSession extends EventEmitter {
     const payload = frameBody.subarray(13);
 
     if (channelId === this.audioChannelId) {
-      this.emit('audio', {
-        frameId,
-        timestamp,
-        codec: this.audioConfig?.codec ?? EStreamAudioCodec.k_EStreamAudioCodecOpus,
-        frequency: this.audioConfig?.frequency ?? 48000,
-        channels: this.audioConfig?.channels ?? 2,
-        data: Buffer.from(payload),
-      });
+      this._handleAudioData(frameId, timestamp, payload);
       return;
     }
 
     if (channelId === this.videoChannelId) {
       this._handleVideoFragment(frameId, timestamp, payload);
     }
+  }
+
+  _handleAudioData(frameId, timestamp, payload) {
+    if (!payload || payload.length === 0) return;
+    // Emit immediately without buffering or copying so Opus frames hit RTP with zero queue delay.
+    this.emit('audio', {
+      frameId,
+      timestamp,
+      codec: this.audioConfig?.codec ?? EStreamAudioCodec.k_EStreamAudioCodecOpus,
+      frequency: this.audioConfig?.frequency ?? 48000,
+      channels: this.audioConfig?.channels ?? 2,
+      data: payload,
+    });
   }
 
   _resetVideoAssembly() {

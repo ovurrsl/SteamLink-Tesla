@@ -288,7 +288,7 @@ export class OpusRtpPacketizer {
     if (frame.length === 0) return null;
 
     const ts = (options.timestamp ?? this.timestamp) >>> 0;
-    const samples = options.samples ?? this.samplesPerFrame;
+    const samples = options.samples ?? (getOpusFrameSamples(frame, this.clockRate) || this.samplesPerFrame);
     const marker = Boolean(options.marker ?? false);
 
     const header = new RtpHeader({

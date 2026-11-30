@@ -71,7 +71,7 @@ export function createRtcPeerConnection(options = {}) {
     iceServers,
     codecs: {
       video: [useH264()],
-      audio: [useOPUS({ parameters: 'minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1' })],
+      audio: [useOPUS({ parameters: 'minptime=10;ptime=10;maxptime=20;useinbandfec=1;stereo=1;sprop-stereo=1' })],
     },
   });
 }
@@ -167,9 +167,13 @@ export function createBridgeSession(options = {}) {
   const pc = createRtcPeerConnection({ iceServers });
   const videoTrack = new MediaStreamTrack({ kind: 'video' });
   const audioTrack = new MediaStreamTrack({ kind: 'audio' });
-  const mediaStream = new MediaStream([videoTrack, audioTrack]);
-  const videoSender = pc.addTrack(videoTrack, mediaStream);
-  const audioSender = pc.addTrack(audioTrack, mediaStream);
+  // Keep video and audio in separate MediaStreams so Chrome never holds back audio for A/V lip-sync.
+  const videoStream = new MediaStream();
+  const audioStream = new MediaStream();
+  videoStream.addTrack(videoTrack);
+  audioStream.addTrack(audioTrack);
+  const videoSender = pc.addTrack(videoTrack, videoStream);
+  const audioSender = pc.addTrack(audioTrack, audioStream);
 
   const h264Packetizer = new H264RtpPacketizer({
     mtu: 1200,
@@ -194,8 +198,7 @@ export function createBridgeSession(options = {}) {
   let sentCodecData = false;
   let audioMuted = false;
   let isFirstAudioPacket = true;
-  let lastAudioSteamTs = null;
-  let lastAudioRtpTs = null;
+  let opusFrameLogCount = 0;
 
   const sendControl = (obj) => {
     const payload = JSON.stringify(obj);
@@ -227,29 +230,29 @@ export function createBridgeSession(options = {}) {
     }
   };
 
-  const emitOpusFrame = (audioData, steamTsUs, frequency = 48000) => {
+  const emitOpusFrame = (audioData) => {
     if (cleanedUp || audioTrack.stopped || audioMuted) return;
+    if (!audioData || audioData.length === 0) return;
+
+    // Strictly derive RTP timestamp increment from the Opus TOC duration (e.g. 480 for 10ms, 960 for 20ms)
+    // instead of Steam's raw timestamp, avoiding clock-scale mismatch that inflates Chrome's jitter buffer.
     const samples = getOpusFrameSamples(audioData, opusPacketizer.clockRate) || opusPacketizer.samplesPerFrame;
-    let explicitTs;
-    if (typeof steamTsUs === 'number' && lastAudioSteamTs !== null && lastAudioRtpTs !== null) {
-      const deltaUs = (steamTsUs - lastAudioSteamTs) >>> 0;
-      if (deltaUs > 0 && deltaUs <= 500_000) {
-        const clock = frequency || opusPacketizer.clockRate;
-        explicitTs = (lastAudioRtpTs + Math.round((deltaUs * clock) / 1_000_000)) >>> 0;
-      }
+    if (opusFrameLogCount < 3) {
+      opusFrameLogCount += 1;
+      const tocHex = `0x${audioData[0].toString(16).padStart(2, '0')}`;
+      const durationMs = Number(((samples / opusPacketizer.clockRate) * 1000).toFixed(2));
+      console.log(
+        `[steam-audio] Opus kare #${opusFrameLogCount}: ${audioData.length} bayt, TOC=${tocHex}, samples=${samples} (${durationMs}ms)`,
+      );
     }
+
     const marker = isFirstAudioPacket;
     const pkt = opusPacketizer.packetizeFrame(audioData, {
-      timestamp: explicitTs,
       samples,
       marker,
     });
     if (pkt) {
       isFirstAudioPacket = false;
-      if (typeof steamTsUs === 'number') {
-        lastAudioSteamTs = steamTsUs >>> 0;
-      }
-      lastAudioRtpTs = pkt.header.timestamp;
       audioTrack.writeRtp(pkt);
     }
   };
@@ -268,8 +271,7 @@ export function createBridgeSession(options = {}) {
     lastVideoTs = -1;
     sentCodecData = false;
     isFirstAudioPacket = true;
-    lastAudioSteamTs = null;
-    lastAudioRtpTs = null;
+    opusFrameLogCount = 0;
 
     session.on('videoConfig', (cfg) => {
       if (!sentCodecData && cfg?.codecData && cfg.codecData.length > 0) {
@@ -296,12 +298,12 @@ export function createBridgeSession(options = {}) {
       emitH264Frame(data);
     });
 
-    session.on('audio', ({ data, timestamp, frequency }) => {
+    session.on('audio', ({ data }) => {
       if (!firstAudioLogged) {
         firstAudioLogged = true;
         console.log(`[steam] İlk Opus ses karesi alındı (${data?.length || 0} bayt) -> WebRTC RTP aktarılıyor`);
       }
-      emitOpusFrame(data, timestamp, frequency);
+      emitOpusFrame(data);
     });
 
     session.on('rumble', ({ strong = 0, weak = 0, durationMs = 200 } = {}) => {
@@ -478,7 +480,6 @@ export function createBridgeSession(options = {}) {
       const nextMuted = Boolean(msg.muted);
       if (audioMuted && !nextMuted) {
         isFirstAudioPacket = true;
-        lastAudioSteamTs = null;
       }
       audioMuted = nextMuted;
       return;
@@ -579,7 +580,9 @@ export function createBridgeSession(options = {}) {
     audioTrack,
     videoSender,
     audioSender,
-    mediaStream,
+    videoStream,
+    audioStream,
+    mediaStream: videoStream,
     h264Packetizer,
     opusPacketizer,
     get steamSession() {
