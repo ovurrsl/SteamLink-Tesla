@@ -251,3 +251,41 @@ Hangi yol seçilirse seçilsin, 4–8 haftalık büyük işe girmeden önce **1�
 2. **Deney B (Steam Bulut Eşleştirme kanıtı — ~4 saat):** Tarayıcıdan `ISteamDirectory/GetCMListForConnect/v1/?cellid=0&cmtype=websockets` (Hostinger 15 satırlık PHP proxy ile) üzerinden `wss://<cm>/remoteplay/` bağlantısı açıp evdeki `steam.exe` ile 4 haneli PIN eşleştirmesini (video olmadan) tamamlamak.
 3. **Deney C (Tesla Chromium 148 yetenek kanıtı — ~2 saat):** Hostinger'a konulacak tek dosyalık statik HTML test sayfasıyla Tesla tarayıcısında aynı anda **(i)** WebCodecs `VideoDecoder` (H.264 `avc1.42E01E` donanım çözme), **(ii)** uzun süreli `WebSocket` kararlılığı ve **(iii)** PS5 Bluetooth kolu `Gamepad API` tuş/eksen eşlemesini ölçmek.
 
+---
+
+### 12.6 Yeni Kullanıcı Kısıtı (30 Kasım 2026): "Hostinger Dışında Araya Hiçbir Şey Konmayacak, Cloudflare Üyeliği Yok"
+
+Kullanıcı bu turda ek bir kesin sınır koydu: **Cloudflare üyeliği (Workers / Realtime TURN) veya başka herhangi bir 3. parti aracı servis (Deno Deploy, Metered vb.) kullanılmayacak; araya yalnızca mevcut Hostinger girecek.**
+
+Bu kısıt altında §12.1 (Yöntem 10 — Cloudflare Workers / Deno + TURN) elenir ve geriye **yalnızca Hostinger** kullanan **3 net seçenek** kalır:
+
+#### Seçenek H1 — %100 Saf Hostinger Node.js Uzun Ömürlü Süreç + Çakışmalı HTTP Streaming (105 sn Devir) + Giden UDP *(Tesla + Chrome için tek 3. partisiz saf-web ihtimal, 30 sn'lik saha testine bağlı!)*
+- **Yeni resmi belge bulgusu:** Hostinger'ın Kasım 2026 Node.js belgeleri (`Business Web Hosting` ve `Cloud` planlarında) şunu açıkça belirtir:
+  - *"Each Node.js website runs as **one long-running Node.js process**."* (120 sn sınırı sürecin kendisini değil, **tek bir HTTP isteğini** keser.) **[Kaynak]** [Hostinger Node.js Limits](https://www.hostinger.com/support/hostinger-node-js-limits-for-web-and-cloud-plans/), [Node.js Hosting Options](https://www.hostinger.com/support/node-js-hosting-options-at-hostinger/)
+  - *"At Hostinger servers, **all outgoing ports are open, except 0 and 25**."* **[Kaynak]** [Hostinger Connectivity Features](https://www.hostinger.com/support/which-web-standards-and-connectivity-features-are-supported-at-hostinger/)
+  - Ayrıca Hostinger + LiteSpeed üzerinde `text/event-stream` (SSE) gerçek zamanlı akışı kullanan canlı projeler mevcuttur. **[Gözlem]** [EasyLoc on Hostinger LiteSpeed](https://devpost.com/software/easyloc)
+- **Çalışma kurgusu (Sıfır Cloudflare, Sıfır VPS, Sıfır PC Kurulumu):**
+  1. Hostinger'daki **uzun ömürlü Node.js süreci** RAM'de tek bir `dgram` (`udp4`) soketi açar ve doğrudan **Valve SDR / evdeki `steam.exe`** ile ham UDP konuşur (`libmain.so` ikili taramasında Steam'in medya için hiçbir TCP/WebSocket yedeği olmadığı tekrar doğrulandı: `CStreamTransport*TCP* = 0`, `SDR*TCP* = 0`).
+  2. Hostinger gelen WebSocket'i kapattığı için **aşağı akış (Hostinger → Tarayıcı)** `GET /stream` (`SSE` veya chunked binary) üzerinden akar. **105. saniyede** (120 sn dolmadan) tarayıcı paralel ikinci bir `GET /stream?gen=2` açar; Node.js süreci RAM'de kalıcı olduğu için UDP soketini **hiç kapatmadan** yazıcıyı yeni akışa devreder ve eskisini kapatır.
+  3. **Yukarı akış (Tarayıcı → Hostinger)** aynı HTTP/2 bağlantısı üzerinden küçük `POST /up` paketleriyle (Gamepad + Steam ACK) gider.
+  4. Şifre çözme, H.264 birleştirme ve WebCodecs çözme tamamen tarayıcıdaki **WASM (`NSteamLink`)** içinde yapılır (Hostinger CPU yükü minimal).
+- **Çalışmasının 3 olmazsa olmaz şartı (önce test edilmeli!):**
+  1. Kullanıcının Hostinger planı **Business / Cloud** (Node.js destekli) olmalı — sadece PHP olan `Single/Premium` planda her istek sonunda süreç ve UDP soketi ölür.
+  2. Hostinger güvenlik duvarı **giden ham UDP'yi** gerçekten geçiriyor olmalı (bazı paylaşımlı düğümlerde paylaşımlı firewall UDP'yi düşürebiliyor).
+  3. Hostinger LiteSpeed, `SSE` / chunked yanıtları **tamponlamadan (<20 ms)** anlık akıtıyor olmalı.
+  - **Risk:** Sürekli yüksek bant genişliği + sık `POST /up` istekleri Hostinger Entry Processes (`60`) / Adil Kullanım politikalarına takılabilir ve TCP-üzeri-TCP gecikmesi (+30–80 ms **[Tahmin]**) yaratabilir.
+- **30 Saniyelik Doğrulama Betikleri (Repo'ya eklendi):**
+  - `tools/hostinger_probe/probe.php` (PHP planlar için giden UDP port 19302 STUN + Steam CM + SSE tamponlama testi)
+  - `tools/hostinger_probe/probe_node.mjs` (Business/Cloud Node.js planlar için kalıcı süreç + kalıcı `dgram` UDP soketi + SSE tamponlama testi)
+
+#### Seçenek H2 — Yalnızca Hostinger (`signal.php`) + Cepteki Mevcut Android Telefon Köprüsü *(Cloudflare'siz!)*
+- Önceki §12.2 mimarisinde Cloudflare TURN **zorunlu değildir**: Tesla araç içi Wi-Fi'si zaten telefonun **hotspot ağına** bağlıysa WebRTC ICE yerel ağ üzerinden (~1 ms) doğrudan bağlanır; Hostinger yalnızca statik sayfa + `api/signal.php` barındırır (en ucuz PHP paketinde bile çalışır, sıfır 3. parti üyelik). **Şartı:** Telefonun **Android** olması.
+
+#### Seçenek H3 — Yalnızca Hostinger (Statik Dosya) + Chrome IWA Direct Sockets (§6)
+- Arada hiçbir sunucu/üyelik yok; Hostinger yalnızca statik `.swbn`/HTML sunar. **Sınırı:** Yalnızca masaüstü **Chrome** (Tesla'da çalışmaz).
+
+#### Kesin Matematiksel Sınır
+Eğer `tools/hostinger_probe/` testinde kullanıcının Hostinger paketinde **Node.js yoksa** VEYA **giden ham UDP kapalıysa** VE kullanıcı **Android telefon köprüsü (H2)** kullanamıyorsa (ör. iPhone):
+- Tarayıcı (Tesla) ham UDP açamaz (`Direct Sockets` yok), Steam ham UDP dışında hiçbir şey konuşmaz (`libmain.so` kanıtı), Hostinger da ham UDP açamıyorsa → **araya hiçbir ek servis/yazılım koymadan Tesla'da çalıştırmak teknik olarak imkânsızdır.**
+
+
