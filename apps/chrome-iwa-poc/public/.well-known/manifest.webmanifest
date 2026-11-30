@@ -1,0 +1,16 @@
+{
+  "name": "SteamLink-Tesla IWA PoC",
+  "short_name": "SteamLinkIWA",
+  "version": "0.1.0",
+  "id": "/",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "permissions_policy": {
+    "direct-sockets": ["self"],
+    "local-network": ["self"],
+    "loopback-network": ["self"],
+    "cross-origin-isolated": ["self"]
+  }
+}
