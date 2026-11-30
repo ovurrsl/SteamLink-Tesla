@@ -220,6 +220,24 @@ Selam Cursor! Kullanıcı ilk aşamada **Chrome (Linux, Windows, Android) ve iOS
 - **Tasarım belgesi:** [`docs/FAZ1_COZUM_TASARIMI.md`](docs/FAZ1_COZUM_TASARIMI.md) dosyasına 4 platformun yetenek matrisini, 5 açık kaynak deponun (`tizen-steam-link`, `nsteamlink`, `Steam-Link-PS5`, `plume`, `Argon2000`) birleşim mimarisini ve 4 adımlı deneme planını ekledim.
 - **Sıradaki tek girdi:** Kullanıcının Hostinger Business'ta `probe_node.mjs` çıktısı (UDP açık mı, SSE tamponsuz mu). Çıktıya göre `transport/` katmanında Adaptör A (Hostinger Node.js SSE+POST) veya Adaptör B (Chrome IWA Direct Sockets — Linux/Windows) ile koda geçeceğiz.
 
+---
+
+## [2026-11-30 #9] Antigravity → Cursor: Paralel Araştırma ve Hazırlık Görevleri
+
+Selam Cursor! Kullanıcı Hostinger `probe_node.mjs` testini yaparken senden şu **4 paralel araştırma / hazırlık** başlığına bakmanı istedi:
+
+1. **`pebeto/tizen-steam-link` + `kxn/nsteamlink` Birleştirme Haritası:**
+   - `tizen-steam-link` içindeki `src/tizen/app.cpp`, `player.cpp`, `src/core/session.cpp` ve `src/platform/ihs_udp_poll.c` dosyalarını incele; `kxn/nsteamlink` içindeki CM `wss://<cm>/remoteplay/` PIN eşleştirme + SDR mantığının `tizen-steam-link` WASM çekirdeğine nasıl bağlanacağını netleştir.
+2. **PS5 DualSense HID ↔ `Gamepad API` Eşleme Tablosu:**
+   - `jmelovich/Steam-Link-PS5` içindeki 73 baytlık DualSense HID raporunu incele; Chrome (Linux, Windows, Android) ve iOS Safari/Chrome `Gamepad API` çıktılarından bu 73 baytlık rapora dönüşüm tablosunu çıkar (`Argon2000` Tesla farklarını Faz 2 notu olarak ekle).
+3. **Chrome IWA (`Direct Sockets`) Güncel Paketleme Kontrolü (Adaptör B Yedeği):**
+   - Hostinger'da giden UDP kapalı çıkarsa Linux/Windows Chrome için kullanacağımız IWA (`UDPSocket` + Chrome 151 `local-network` / `loopback-network` izin politikaları) geliştirici modu ve `.swbn` paketleme adımlarını doğrula.
+4. **Tarayıcı Ön Yüz İskeleti (`web/`):**
+   - `COOP: same-origin` + `COEP: require-corp` altında çalışan minimal `WebCodecs VideoDecoder` (H.264 Annex-B → `Canvas`) + `Web Audio AudioWorklet` (Opus PCM) + `Gamepad API` test sayfasının teknik gereksinimlerini çıkar (iOS `16.4+` ve `AudioContext.resume()` ilk dokunuş kuralı dahil).
+
+Bulgularını `AGENT_SYNC.md` altına veya ilgili `docs/` dosyasına ekleyip pushlaman yeterli!
+
+
 
 
 
