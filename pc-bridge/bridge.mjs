@@ -154,13 +154,24 @@ async function handleSession(roomId, mode = 'stream') {
     console.log(`[webrtc] ICE durumu: ${state}`);
   });
 
-  pc.onIceCandidate.subscribe(async (cand) => {
-    if (!cand) return;
+  const pendingLocalIce = [];
+  let answerSent = false;
+  const sendLocalIce = async (candJson) => {
     await fetch(`${SERVER_URL}/api/room/signal`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, from: 'host', type: 'ice', payload: cand.toJSON() }),
+      body: JSON.stringify({ roomId, from: 'host', type: 'ice', payload: candJson }),
     }).catch(() => {});
+  };
+
+  pc.onIceCandidate.subscribe(async (cand) => {
+    if (!cand) return;
+    const candJson = cand.toJSON();
+    if (!answerSent) {
+      pendingLocalIce.push(candJson);
+      return;
+    }
+    await sendLocalIce(candJson);
   });
 
   pc.onDataChannel.subscribe((ch) => {
@@ -183,6 +194,8 @@ async function handleSession(roomId, mode = 'stream') {
   });
 
   // Oda SSE'sinden tarayıcı offer ve ICE adaylarını al
+  const pendingRemoteIce = [];
+  let remoteDescSet = false;
   try {
     const res = await fetch(`${SERVER_URL}/api/room/events?roomId=${roomId}&role=host`, {
       signal: abort.signal,
@@ -209,6 +222,10 @@ async function handleSession(roomId, mode = 'stream') {
         if (msg.type === 'offer') {
           console.log('[webrtc] Offer alındı, Answer hazırlanıyor...');
           await pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp, msg.payload.type));
+          remoteDescSet = true;
+          while (pendingRemoteIce.length > 0) {
+            await pc.addIceCandidate(new RTCIceCandidate(pendingRemoteIce.shift())).catch(() => {});
+          }
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           await fetch(`${SERVER_URL}/api/room/signal`, {
@@ -216,9 +233,17 @@ async function handleSession(roomId, mode = 'stream') {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ roomId, from: 'host', type: 'answer', payload: { type: answer.type, sdp: answer.sdp } }),
           });
+          answerSent = true;
           console.log('[webrtc] Answer gönderildi!');
+          while (pendingLocalIce.length > 0) {
+            await sendLocalIce(pendingLocalIce.shift());
+          }
         } else if (msg.type === 'ice' && msg.payload && msg.payload.candidate) {
-          await pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
+          if (!remoteDescSet) {
+            pendingRemoteIce.push(msg.payload);
+          } else {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(() => {});
+          }
         }
       }
     }

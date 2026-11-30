@@ -129,13 +129,23 @@ async function startWebRtcSession(mode = 'stream') {
     }
   };
 
+  const pendingIce = [];
+  let remoteReady = false;
   roomEs = new EventSource(`/api/room/events?roomId=${roomId}&role=client`);
   roomEs.addEventListener('signal', async (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'answer') {
       await pc.setRemoteDescription(msg.payload);
+      remoteReady = true;
+      while (pendingIce.length > 0) {
+        try { await pc.addIceCandidate(pendingIce.shift()); } catch {}
+      }
     } else if (msg.type === 'ice' && msg.payload) {
-      try { await pc.addIceCandidate(msg.payload); } catch {}
+      if (!remoteReady) {
+        pendingIce.push(msg.payload);
+      } else {
+        try { await pc.addIceCandidate(msg.payload); } catch {}
+      }
     } else if (msg.type === 'pin_code') {
       pinDisplay.textContent = msg.payload.pin;
       pinModal.classList.add('open');
