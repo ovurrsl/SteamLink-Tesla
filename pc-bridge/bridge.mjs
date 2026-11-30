@@ -14,6 +14,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } from 'werift';
 import { startSteamPinPairing, loadSavedCreds } from './steam-auth.mjs';
+import { requestSteamStream } from './steam-stream.mjs';
 
 const args = process.argv.slice(2);
 const serverIdx = args.indexOf('--server');
@@ -165,6 +166,14 @@ async function handleSession(roomId, mode = 'stream') {
   pc.onDataChannel.subscribe((ch) => {
     console.log(`[webrtc] DataChannel açıldı: ${ch.label} — Hostinger sinyalleşme kapatılıyor (0 yük!)`);
     abort.abort();
+    if (loadSavedCreds()) {
+      console.log('[steam-stream] Yerel Steam akışı başlatılıyor (Big Picture)...');
+      requestSteamStream({ maxWidth: 1920, maxHeight: 1080 })
+        .then(({ port, sessionKey }) => {
+          console.log(`[steam-stream] BAŞARILI! Steam akışı hazır -> UDP 127.0.0.1:${port} (sessionKey=${sessionKey.length} bayt)`);
+        })
+        .catch((e) => console.error('[steam-stream] HATA:', e.message));
+    }
     ch.onMessage.subscribe((raw) => {
       const msg = typeof raw === 'string' ? raw : raw.toString('utf8');
       if (msg.includes('"t":"kd"') || msg.includes('"t":"md"')) {

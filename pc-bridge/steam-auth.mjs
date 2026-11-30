@@ -48,14 +48,14 @@ function encodeVarint(val) {
   out.push(Number(v));
   return Buffer.from(out);
 }
-function pbVarint(field, val) {
+export function pbVarint(field, val) {
   return Buffer.concat([encodeVarint((field << 3) | 0), encodeVarint(val)]);
 }
-function pbBytes(field, buf) {
+export function pbBytes(field, buf) {
   const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
   return Buffer.concat([encodeVarint((field << 3) | 2), encodeVarint(b.length), b]);
 }
-function pbDecode(buf) {
+export function pbDecode(buf) {
   const fields = {};
   let i = 0;
   while (i < buf.length) {
@@ -98,7 +98,7 @@ function pbDecode(buf) {
   return fields;
 }
 
-function packSteamPacket(msgType, bodyBuf, deviceId, deviceToken) {
+export function packSteamPacket(msgType, bodyBuf, deviceId, deviceToken) {
   const header = Buffer.concat([
     pbVarint(1, deviceId),
     pbVarint(2, msgType),
@@ -114,7 +114,7 @@ function packSteamPacket(msgType, bodyBuf, deviceId, deviceToken) {
   return out;
 }
 
-function unpackSteamPacket(msg) {
+export function unpackSteamPacket(msg) {
   if (msg.length < 16 || !msg.subarray(0, 8).equals(MAGIC)) return null;
   const hLen = msg.readUInt32LE(8);
   if (12 + hLen + 4 > msg.length) return null;
@@ -124,7 +124,17 @@ function unpackSteamPacket(msg) {
   return { msgType: Number(header[2] ?? -1), header, body };
 }
 
-function steamSymmetricDecrypt(cipherBuf, key32) {
+export function steamSymmetricEncrypt(plainBuf, key32) {
+  const iv = crypto.randomBytes(16);
+  const ecb = crypto.createCipheriv('aes-256-ecb', key32, null);
+  ecb.setAutoPadding(false);
+  const encIv = Buffer.concat([ecb.update(iv), ecb.final()]);
+  const cbc = crypto.createCipheriv('aes-256-cbc', key32, iv);
+  const cipher = Buffer.concat([cbc.update(plainBuf), cbc.final()]);
+  return Buffer.concat([encIv, cipher]);
+}
+
+export function steamSymmetricDecrypt(cipherBuf, key32) {
   if (cipherBuf.length < 32) throw new Error('Kısa şifreli blok');
   const ecb = crypto.createDecipheriv('aes-256-ecb', key32, null);
   ecb.setAutoPadding(false);
