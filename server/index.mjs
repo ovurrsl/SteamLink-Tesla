@@ -17,6 +17,7 @@ import {
   hashBridgeToken,
   readBearer,
 } from './accounts.mjs';
+import { ensureVendorAssets } from './steamlink-vendor.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -112,6 +113,11 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.woff2': 'font/woff2',
+  '.qss': 'text/plain; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
@@ -713,7 +719,7 @@ export function createServer(options = {}) {
         'Cache-Control': 'no-cache',
       };
       if (ext === '.html') {
-        headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+        headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
       }
       res.writeHead(200, headers);
       return res.end(data);
@@ -748,5 +754,17 @@ if (process.env.STEAMLINK_NO_AUTO_LISTEN !== '1') {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : PORT;
     console.log(`SteamLink-Tesla Hostinger server listening on port ${actualPort}`);
+    if (process.env.STEAMLINK_AUTO_EXTRACT !== '0') {
+      const vendorDir = path.join(WEB_DIR, 'vendor-steamlink');
+      ensureVendorAssets({ outDir: vendorDir })
+        .then((manifest) => {
+          if (manifest) {
+            console.log(`[vendor-theme] Hazır (${manifest.counts.qrc} QRC, ${manifest.counts.svg} SVG, ${manifest.counts.fonts} font)`);
+          }
+        })
+        .catch((err) => {
+          console.warn('[vendor-theme] Otomatik tema indirme atlandı:', err?.message || err);
+        });
+    }
   });
 }

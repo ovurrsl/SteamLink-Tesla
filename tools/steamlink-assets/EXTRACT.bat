@@ -8,9 +8,9 @@ if errorlevel 1 (
   exit /b 1
 )
 if "%~1"=="" (
-  node extract.mjs --out "..\..\web\vendor-steamlink"
+  node extract.mjs --force --out "..\..\web\vendor-steamlink" --copy-to "..\..\server\public\vendor-steamlink"
 ) else (
-  node extract.mjs --file "%~1" --out "..\..\web\vendor-steamlink"
+  node extract.mjs --file "%~1" --out "..\..\web\vendor-steamlink" --copy-to "..\..\server\public\vendor-steamlink"
 )
 if errorlevel 1 (
   echo Cikarim basarisiz.
@@ -18,7 +18,8 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Klasor: web\vendor-steamlink
-echo Bunu Hostinger'da sitenin public kokune vendor-steamlink adiyla yukleyin.
+echo Klasorler hazir:
+echo   - web\vendor-steamlink
+echo   - server\public\vendor-steamlink
 echo Ayrinti: docs\TEMA_YUKLEME.md
 pause

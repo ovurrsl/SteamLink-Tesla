@@ -30,3 +30,34 @@ test('png carver and manifest do not require Valve bytes', () => {
   assert.equal(manifest.counts.svg, 1);
   assert.ok(manifest.colors.includes('#1A9FFF'));
 });
+
+test('buildManifest maps QRC UI roles, controller glyphs, digits, fonts, and QSS metrics', async () => {
+  const { parseQssMetrics } = await import('../../server/steamlink-vendor.mjs');
+  const qss = parseQssMetrics(`
+    QLabel[type="MainPanelTitle"] { font-size: 80px; }
+    QToolButton[type="MainPanelPlayButton"] { min-width: 315px; min-height: 210px; qproperty-iconSize: 120px 120px; }
+  `);
+  const qrcFiles = [
+    { resourcePath: '/resources/panelmain_1920x1080.png', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/computer_simple.svg', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/steam_logo.svg', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/status_ready.svg', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/icons/play_button.svg', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/icons/settings_button.svg', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/icons/help_button.svg', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/icons/chord_a.svg', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/icons/chord_a_PS4.svg', bytes: Buffer.alloc(1) },
+    { resourcePath: '/resources/icons/digit_5.svg', bytes: Buffer.alloc(1) },
+  ];
+  const fonts = [{ family: 'Noto Sans', weight: 400, file: 'fonts/NotoSans-Regular.ttf' }];
+  const manifest = buildManifest({ pngs: [], svgs: [], names: [], colors: ['#078DDB'], qrcFiles, fonts, qss });
+  assert.equal(manifest.schemaVersion, 2);
+  assert.equal(manifest.roles.play, 'resources/icons/play_button.svg');
+  assert.equal(manifest.roles.settings, 'resources/icons/settings_button.svg');
+  assert.equal(manifest.roles.check, 'resources/status_ready.svg');
+  assert.equal(manifest.roles.chordXbox.a, 'resources/icons/chord_a.svg');
+  assert.equal(manifest.roles.chordPs.a, 'resources/icons/chord_a_PS4.svg');
+  assert.equal(manifest.roles.digits['5'], 'resources/icons/digit_5.svg');
+  assert.equal(manifest.fonts.length, 1);
+  assert.equal(manifest.qss.rules.playMinWidth, '315px');
+});

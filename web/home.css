@@ -182,8 +182,13 @@ html, body {
   position: fixed;
   inset: 0;
   z-index: 40;
+  background:
+    radial-gradient(900px 520px at 78% 88%, var(--sl-bg-2) 0%, transparent 62%),
+    radial-gradient(700px 480px at 8% 0%, #062044 0%, transparent 55%),
+    linear-gradient(128deg, var(--sl-bg-0) 0%, var(--sl-bg-1) 42%, var(--sl-bg-2) 100%);
 }
 .sl-overlay[hidden] { display: none; }
+body:has(.sl-overlay:not([hidden])) .app { visibility: hidden; }
 .sl-back { position: absolute; left: 34px; bottom: 28px; }
 .host-shelf {
   position: absolute;
@@ -266,3 +271,617 @@ html, body {
   font-weight: 700;
 }
 .stream-menu p { margin: 0; color: #fff; font-size: 16px; }
+
+/* =====================================================================
+   Resmi Steam Link QSS / Çıkarılmış Varlık Teması (data-vendor-theme="1")
+   Ölçüler shell.qss (1280×720) tabanından 1024×498 sahnesine ölçeklenir.
+   ===================================================================== */
+html[data-vendor-theme="1"],
+html[data-vendor-theme="1"] body {
+  font-family: var(--sl-font, "Noto Sans", "Motiva Sans", "Roboto", sans-serif);
+}
+
+html[data-vendor-theme="1"] .bokeh {
+  display: none;
+}
+
+html[data-vendor-theme="1"] .sl-bg,
+html[data-vendor-theme="1"] .settings-view,
+html[data-vendor-theme="1"] .sl-overlay,
+html[data-vendor-theme="1"] .stream-view {
+  background-image: var(--sl-vendor-bg);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+html[data-vendor-theme="1"] .sl-title {
+  left: 36px;
+  top: 32px;
+  font-size: 56px;
+  font-weight: 500;
+  letter-spacing: -0.4px;
+}
+
+html[data-vendor-theme="1"] .sl-title-sm {
+  left: 36px;
+  top: 34px;
+  font-size: 36px;
+  font-weight: 500;
+}
+
+html[data-vendor-theme="1"] .sl-sub {
+  left: 36px;
+  top: 100px;
+  font-size: 20px;
+  font-weight: 400;
+  color: var(--sl-muted, #bbc5cd);
+}
+
+html[data-vendor-theme="1"] .sl-top-actions {
+  top: 34px;
+  right: 36px;
+  gap: 10px;
+}
+
+html[data-vendor-theme="1"] .sl-round.sl-has-vendor-icon {
+  width: 68px;
+  height: 68px;
+  background: transparent;
+  border-radius: 50%;
+}
+
+html[data-vendor-theme="1"] .sl-overlay .sl-round.sl-has-vendor-icon,
+html[data-vendor-theme="1"] .sl-hud-gear.sl-has-vendor-icon {
+  width: 48px;
+  height: 48px;
+}
+
+html[data-vendor-theme="1"] .sl-round-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+/* MainPanelPlayButton (shell.qss: 315×210, icon 120×120, #80078DDB / #0099E6 / #1AB2FF / #33AAFF) */
+html[data-vendor-theme="1"] .sl-start {
+  left: 36px;
+  top: 158px;
+  width: 224px;
+  height: 152px;
+  padding: 16px 14px 14px;
+  gap: 10px;
+  justify-content: center;
+  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+  border-radius: 0;
+  transition: background-color 0.12s ease;
+}
+html[data-vendor-theme="1"] .sl-start:hover {
+  background: var(--sl-qss-btn-hover, #1AB2FF);
+}
+html[data-vendor-theme="1"] .sl-start:focus-visible,
+html[data-vendor-theme="1"] .sl-start.gp-focus {
+  background: var(--sl-qss-btn-selected, #0099E6);
+  outline: none !important;
+  box-shadow: none !important;
+}
+html[data-vendor-theme="1"] .sl-start:active {
+  background: var(--sl-qss-btn-pressed, #33AAFF);
+}
+html[data-vendor-theme="1"] .sl-play-badge-themed {
+  width: 84px;
+  height: 84px;
+  background: transparent;
+  border-radius: 0;
+}
+html[data-vendor-theme="1"] .sl-play-svg {
+  width: 84px;
+  height: 84px;
+  display: block;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .sl-start-label {
+  font-size: 22px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* MainPanelStatusArea */
+html[data-vendor-theme="1"] .sl-status {
+  left: 292px;
+  width: 420px;
+  height: 54px;
+}
+html[data-vendor-theme="1"] #btnHostRow { top: 154px; }
+html[data-vendor-theme="1"] #btnPadRow { top: 218px; }
+html[data-vendor-theme="1"] #btnNetRow { top: 282px; }
+
+html[data-vendor-theme="1"] .sl-status-icon,
+html[data-vendor-theme="1"] .sl-status-icon-wrap {
+  left: 6px;
+  top: 2px;
+  width: 68px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+}
+html[data-vendor-theme="1"] .sl-status-main {
+  width: 56px;
+  height: 44px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] img.sl-status-icon {
+  object-fit: contain;
+  width: 56px;
+  height: 44px;
+  left: 12px;
+  top: 5px;
+}
+html[data-vendor-theme="1"] .sl-status-steam-badge {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+html[data-vendor-theme="1"] .sl-status-label {
+  left: 94px;
+  top: 14px;
+  font-size: 21px;
+  font-weight: 600;
+  color: #ffffff;
+}
+html[data-vendor-theme="1"] .sl-mark.sl-mark-has-icon {
+  left: 344px;
+  top: 9px;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border-radius: 0;
+  display: grid;
+  place-items: center;
+}
+html[data-vendor-theme="1"] .sl-mark.sl-mark-has-icon::after {
+  display: none;
+}
+html[data-vendor-theme="1"] .sl-mark-img {
+  width: 34px;
+  height: 34px;
+  display: block;
+  object-fit: contain;
+}
+
+/* CPanelComputers (#hostSelect) */
+html[data-vendor-theme="1"] .host-shelf {
+  left: 36px;
+  top: 112px;
+  width: 952px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+html[data-vendor-theme="1"] .host-row {
+  position: relative;
+  width: 248px;
+  min-height: 174px;
+  padding: 20px 14px 16px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+  font-size: 20px;
+  font-weight: 500;
+  text-align: center;
+}
+html[data-vendor-theme="1"] .host-row:hover {
+  background: var(--sl-qss-btn-hover, #1AB2FF);
+}
+html[data-vendor-theme="1"] .host-row.selected {
+  background: var(--sl-qss-btn-selected, #0099E6);
+  box-shadow: none;
+}
+html[data-vendor-theme="1"] .host-row-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 172px;
+  height: 98px;
+}
+html[data-vendor-theme="1"] .host-row-pc-img {
+  width: 170px;
+  height: 96px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .host-row-steam-img {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  right: 8px;
+  bottom: 4px;
+}
+html[data-vendor-theme="1"] .host-row-radio {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+}
+html[data-vendor-theme="1"] .host-row-radio-img {
+  width: 28px;
+  height: 28px;
+  display: block;
+}
+
+/* Yardım Ekranı (#helpView) */
+html[data-vendor-theme="1"] .sl-help-copy {
+  left: 36px;
+  top: 124px;
+  width: 620px;
+  font-size: 21px;
+  color: var(--sl-muted, #bbc5cd);
+}
+html[data-vendor-theme="1"] .sl-help-visual {
+  position: absolute;
+  right: 54px;
+  top: 118px;
+  padding: 14px;
+  background: rgba(7, 141, 219, 0.25);
+  border: 2px solid var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
+}
+html[data-vendor-theme="1"] .sl-help-qr {
+  width: 188px;
+  height: 188px;
+  display: block;
+  object-fit: contain;
+}
+
+/* Eşleştirme Penceresi (CDialogContent #pinModal) */
+html[data-vendor-theme="1"] dialog.modal-dialog.sl-dialog-themed {
+  width: min(460px, 92vw);
+  max-height: 94dvh;
+  background: var(--sl-dialog-bg, #1E2834);
+  border: 0;
+  border-top: 4px solid #1A9FFF;
+  border-radius: 6px;
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.82);
+}
+html[data-vendor-theme="1"] .sl-dialog-themed .modal-surface {
+  padding: 14px 22px 16px;
+  max-height: 94dvh;
+}
+html[data-vendor-theme="1"] .sl-dialog-themed .modal-header {
+  margin-bottom: 6px;
+}
+html[data-vendor-theme="1"] .sl-dialog-themed .modal-surface p {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+html[data-vendor-theme="1"] .pin-visual-bridge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 0 0 8px;
+}
+html[data-vendor-theme="1"] .pin-bridge-dev {
+  width: 44px;
+  height: 38px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .pin-bridge-anim {
+  width: 64px;
+  height: 14px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .pin-bridge-pc {
+  width: 62px;
+  height: 38px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .sl-dialog-themed .pin-form {
+  gap: 8px;
+}
+html[data-vendor-theme="1"] .sl-dialog-themed .pin-input {
+  background: #dadbdb;
+  color: #000000;
+  border: 2px solid #ffffff;
+  border-radius: 2px;
+  font-size: 28px;
+  padding: 4px 12px;
+}
+html[data-vendor-theme="1"] .pin-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  max-width: 264px;
+  width: 100%;
+  margin: 0 auto;
+}
+html[data-vendor-theme="1"] .pin-key-btn {
+  height: 40px;
+  border: 0;
+  border-radius: 0;
+  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+html[data-vendor-theme="1"] .pin-key-btn:hover {
+  background: var(--sl-qss-btn-hover, #1AB2FF);
+}
+html[data-vendor-theme="1"] .pin-key-btn:active {
+  background: var(--sl-qss-btn-pressed, #33AAFF);
+}
+html[data-vendor-theme="1"] .pin-key-img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .pin-error {
+  min-height: 14px;
+  font-size: 12px;
+}
+html[data-vendor-theme="1"] .pin-close-icon {
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+html[data-vendor-theme="1"] .sl-dialog-themed .btn-pin-submit,
+html[data-vendor-theme="1"] .sl-dialog-themed .btn-secondary {
+  border-radius: 0;
+  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+  border: 0;
+}
+html[data-vendor-theme="1"] .sl-dialog-themed .btn-pin-submit:hover,
+html[data-vendor-theme="1"] .sl-dialog-themed .btn-secondary:hover {
+  background: var(--sl-qss-btn-hover, #1AB2FF);
+}
+
+/* Ayarlar (#settingsView) QSS renkleri ve gerçek SVG ikonları */
+html[data-vendor-theme="1"] .settings-sidebar {
+  background: rgba(7, 25, 52, 0.56);
+  border-right: 2px solid var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
+}
+html[data-vendor-theme="1"] .settings-sidebar-head,
+html[data-vendor-theme="1"] .settings-sidebar-foot {
+  border-color: var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
+}
+html[data-vendor-theme="1"] .sl-brand-img {
+  width: 32px;
+  height: 32px;
+  display: block;
+}
+html[data-vendor-theme="1"] .settings-tab-btn {
+  border-radius: 0;
+  background: rgba(7, 141, 219, 0.22);
+  color: #ffffff;
+}
+html[data-vendor-theme="1"] .settings-tab-btn:hover {
+  background: var(--sl-qss-btn-hover, #1AB2FF);
+}
+html[data-vendor-theme="1"] .settings-tab-btn[aria-selected="true"] {
+  background: var(--sl-qss-btn-selected, #0099E6);
+}
+html[data-vendor-theme="1"] .settings-tab-btn[aria-selected="true"]::before {
+  display: none;
+}
+html[data-vendor-theme="1"] .settings-tab-icon {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+html[data-vendor-theme="1"] .settings-back-btn {
+  border-radius: 0;
+  border: 0;
+  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+}
+html[data-vendor-theme="1"] .settings-back-btn:hover {
+  background: var(--sl-qss-btn-hover, #1AB2FF);
+}
+html[data-vendor-theme="1"] .settings-back-icon {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .settings-card {
+  border-radius: 0;
+  background: rgba(8, 28, 56, 0.62);
+  border: 1px solid var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
+}
+html[data-vendor-theme="1"] .sl-pc-icon-themed {
+  position: relative;
+  width: 96px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+}
+html[data-vendor-theme="1"] .settings-pc-img {
+  width: 92px;
+  height: 54px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .settings-pc-steam-img {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+}
+html[data-vendor-theme="1"] .settings-host-item {
+  border-radius: 0;
+  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+  border: 0;
+}
+html[data-vendor-theme="1"] .settings-host-item.selected {
+  background: var(--sl-qss-btn-selected, #0099E6);
+}
+html[data-vendor-theme="1"] .settings-host-item-icon {
+  width: 24px;
+  height: 20px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .settings-host-mark-img {
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+html[data-vendor-theme="1"] .stream-preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+html[data-vendor-theme="1"] .preset-card-btn {
+  position: relative;
+  min-height: 124px;
+  padding: 14px 10px 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+}
+html[data-vendor-theme="1"] .preset-card-btn:hover {
+  background: var(--sl-qss-btn-hover, #1AB2FF);
+}
+html[data-vendor-theme="1"] .preset-card-btn.active {
+  background: var(--sl-qss-btn-selected, #0099E6);
+}
+html[data-vendor-theme="1"] .preset-card-img {
+  width: 112px;
+  height: 68px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .preset-card-active {
+  display: none;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+}
+html[data-vendor-theme="1"] .preset-card-btn.active .preset-card-active {
+  display: block;
+}
+
+html[data-vendor-theme="1"] .sl-start:focus-visible,
+html[data-vendor-theme="1"] .sl-round:focus-visible,
+html[data-vendor-theme="1"] .host-row:focus-visible,
+html[data-vendor-theme="1"] .settings-tab-btn:focus-visible,
+html[data-vendor-theme="1"] .preset-card-btn:focus-visible {
+  outline: none !important;
+  box-shadow: none;
+}
+html[data-vendor-theme="1"] .sl-start:focus-visible {
+  background: var(--sl-qss-btn-selected, #0099E6);
+}
+html[data-vendor-theme="1"] .sl-mark.sl-mark-has-icon {
+  left: 344px;
+  top: 9px;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+html[data-vendor-theme="1"] #rowNetMark.bad.sl-mark-has-icon {
+  background: var(--sl-bad, #E02728);
+}
+html[data-vendor-theme="1"] .settings-user-key {
+  background: rgba(10, 24, 44, 0.78);
+  border-color: var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
+}
+html[data-vendor-theme="1"] .settings-user-key .user-key-input {
+  color: #ffffff;
+}
+html[data-vendor-theme="1"] .stream-hud {
+  border: 0;
+  background: rgba(7, 25, 52, 0.72);
+  padding: 6px 10px;
+}
+html[data-vendor-theme="1"] .btn-hud-icon.sl-has-vendor-icon,
+html[data-vendor-theme="1"] .btn-hud-mute.sl-has-vendor-icon,
+html[data-vendor-theme="1"] .sl-hud-gear.sl-has-vendor-icon {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+html[data-vendor-theme="1"] .sl-hud-gear.sl-has-vendor-icon .sl-round-icon {
+  width: 34px;
+  height: 34px;
+}
+html[data-vendor-theme="1"] .hud-icon-img {
+  width: 19px;
+  height: 19px;
+  object-fit: contain;
+  display: block;
+}
+html[data-vendor-theme="1"] .hud-btn-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+html[data-vendor-theme="1"] .stream-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+}
+html[data-vendor-theme="1"] .stream-menu button:hover {
+  background: var(--sl-qss-btn-hover, #1AB2FF);
+}
+html[data-vendor-theme="1"] .stream-menu-icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .hintbar .badge.badge-glyph {
+  background: transparent;
+  padding: 0;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 0;
+}
+html[data-vendor-theme="1"] .badge-glyph-img {
+  width: 24px;
+  height: 24px;
+  display: block;
+  object-fit: contain;
+}
+html[data-vendor-theme="1"] .touch-controller .tc-face.tc-face-glyph,
+html[data-vendor-theme="1"] .touch-controller .tc-guide.tc-face-glyph {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+html[data-vendor-theme="1"] .tc-glyph-img {
+  width: 42px;
+  height: 42px;
+  display: block;
+  object-fit: contain;
+}

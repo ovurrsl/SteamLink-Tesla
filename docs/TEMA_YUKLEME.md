@@ -1,40 +1,29 @@
-# Steam Link görünümü — yerel çıkarım
+# Steam Link görünümü — yerel ve sunucu çıkarımı
 
-Valve’ın ikon, yazı tipi ve resimleri depoya konmaz. Bilgisayarınızda bir kez çıkarılır, tarayıcı yalnızca o klasör duruyorsa kullanır. Klasör yoksa yerleşik mavi düzen kalır.
+Valve’ın ikon, yazı tipi ve resimleri depoya konmaz. Hem bilgisayarda `EXTRACT.bat` ile hem de Hostinger’daki canlı sunucu açılışında Valve CDN’den otomatik çıkarılır; klasör yoksa yerleşik mavi düzen kalır.
 
-## Çalıştırma
+## Yerel Çalıştırma (Windows)
 
-Windows, depo kökünden:
+Depo kökünden:
 
 ```
 tools\steamlink-assets\EXTRACT.bat
 ```
 
-Bu, Valve CDN’deki resmi Linux paketini indirir (`repo.steampowered.com/steamlink/latest/…tgz`). Elinizde APK varsa:
+Bu betik Valve CDN’deki resmi paketi (`repo.steampowered.com/steamlink/latest/…tgz`) indirir, gömülü QRC varlıklarını (zstd sıkıştırmalı `shell.qss` ve SVG’ler dahil), tüm 212 SVG / 12 PNG’yi ve `Noto Sans` yazı tipini hem:
+- `web/vendor-steamlink/`
+- `server/public/vendor-steamlink/`
+
+klasörlerine çıkarır (her ikisi de `.gitignore` altındadır). Elinizde APK varsa:
 
 ```
 tools\steamlink-assets\EXTRACT.bat C:\Yol\steamlink.apk
 ```
 
-Çıktı: `web/vendor-steamlink/manifest.json` ve `images/`, `icons/`. Bu yol `.gitignore` içindedir.
+## Hostinger Otomatik Kurulum (`main` auto-deploy)
 
-Pakette bulunanlar: gömülü PNG (panel arka planları dahil), SVG’ler, `/resources/...` adları, renkler. Motiva Sans bu Linux arşivinde ayrı dosya değildir; betik bunu manifestte yazar.
+Hostinger Business deploy’undan sonra `server/index.mjs` başlarken `public/vendor-steamlink/manifest.json` yoksa (veya şema eskiyse) arka planda bir kez `ensureVendorAssets()` çalışarak Valve CDN paketini + `Noto Sans` yazı tiplerini indirip çıkarır (ayrıca `server/package.json` içinde `extract-theme` ve `postinstall` betikleri vardır).
 
-## Hostinger
-
-1. Bilgisayarınızda `web/vendor-steamlink` klasörünün tamamını seçin.
-2. Hostinger dosya yöneticisinde sitenin yayın köküne yükleyin. Bu depoda kök `server/` ve dosyalar `server/public/` altından sunulur. Canlıda klasör şöyle durmalı:
-
-`server/public/vendor-steamlink/manifest.json`
-
-3. Adres: `https://ALANINIZ/vendor-steamlink/manifest.json` tarayıcıda JSON döndürmeli.
-4. Sayfayı yenileyin. Manifest okunursa zemin, `manifest.roles` içindeki ikonlar uygulanır.
-
-CDN önbelleği açıksa bu klasör için kapatın; yoksa eski manifest kalır.
-
-## Eşleşme kontrolü
-
-1. Manifest 200 dönüyor mu bakın.
-2. Ana ekranı 1254×784, 773×601 ve 1920×1200 pencerede açın.
-3. Start Playing, başlık, dişli, soru işareti ve üç durum satırı yerinde kalsın. Arka plan resmi geldiyse zemin resmi görünür; gelmediyse mavi zemin kalır.
-4. `cd pc-bridge && node --test test/*.test.mjs` hâlâ geçmeli. Çıkarım dosyaları teste girmez.
+Canlı doğrulama:
+- `https://ALANINIZ/vendor-steamlink/manifest.json` HTTP 200 ve `"schemaVersion": 2` döndürmelidir.
+- `cd pc-bridge && node --test test/*.test.mjs` testleri geçmelidir.
