@@ -233,21 +233,30 @@ export class CmRemotePlayClient extends EventEmitter {
 
   async publishAndAwaitPairing({ deviceId, pin, deviceName = 'SteamLink-Tesla', timeoutMs = 120_000 }) {
     if (!this.sessionId) await this.connect();
+    let tempSecret;
+    do {
+      tempSecret = crypto.randomBytes(32);
+    } while (tempSecret[0] === 0);
+    const requestId = crypto.randomBytes(4).readUInt32BE(0) || 1;
     const kx = createAuthorizationKeyExchange(pin);
     const ticket = encodeMessage(CKeyEscrow_Ticket, {
-      password: Buffer.from(String(pin), 'ascii'),
+      password: Buffer.from(String(pin), 'utf8'),
       identifier: String(deviceId),
-      payload: kx.secret,
+      payload: tempSecret,
+      timestamp: Math.floor(Date.now() / 1000),
       usage: 0,
       device_name: deviceName,
+      device_model: 'SteamLink-Tesla',
+      device_serial: String(deviceId),
+      device_provisioning_id: 0,
     });
     const encryptedRequest = rsaEncryptOAEP(ticket, getSteamAuthPublicKey(this.universe));
     const reqBytes = encodeMessage(CMsgRemoteDeviceAuthorizationRequest, {
-      device_token: createDeviceToken(deviceId, kx.secret),
+      device_token: createDeviceToken(deviceId, tempSecret),
       device_name: deviceName,
       encrypted_request: encryptedRequest,
-      auth_key: kx.authKey,
-      request_id: 1,
+      auth_key: kx.maskedPublicKey,
+      request_id: requestId >>> 0,
     });
 
     await new Promise((resolve, reject) => {
@@ -288,12 +297,21 @@ export class CmRemotePlayClient extends EventEmitter {
           reject(new Error(`Eşleştirme reddedildi (result=${resp.result})`));
           return;
         }
-        const secretKey = completeAuthorizationKeyExchange(
-          kx,
-          Buffer.from(resp.auth_key || []),
-          Buffer.from(resp.device_token || []),
-          deviceId,
-        );
+        let secretKey = null;
+        if (resp.auth_key?.length) {
+          secretKey = completeAuthorizationKeyExchange(
+            kx,
+            Buffer.from(resp.auth_key),
+            Buffer.from(resp.device_token || []),
+            deviceId,
+          );
+        } else {
+          secretKey = tempSecret;
+        }
+        if (!secretKey) {
+          reject(new Error('Steam X25519 anahtar doğrulaması başarısız'));
+          return;
+        }
         const steamId = String(resp.steamid || '');
         if (steamId) {
           this.sendBroadcastPacket(

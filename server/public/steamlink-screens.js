@@ -688,6 +688,7 @@ export function initOfficialScreens(bridgeApi) {
         </div>`;
       const finishLogo = () => {
         clearTimers();
+        if (currentScreen() !== 'logo') return;
         const welcomed = (() => { try { return localStorage.getItem(WELCOMED_KEY) === '1'; } catch { return true; } })();
         navigate(welcomed ? 'home' : 'welcome', { replace: true });
       };
