@@ -491,6 +491,7 @@ export function createServer(options = {}) {
         pendingCloudPairs.set(pairingId, entry);
         cmClient.publishAndAwaitPairing({ deviceId, pin, deviceName: 'SteamLink-Tesla' })
           .then((paired) => {
+            console.log(`[cloud-pair] paired account=${account.id} steamId=${paired.steamId} hostClientId=${paired.hostClientId} deviceId=${paired.deviceId}`);
             const hostId = `cloud-${paired.hostClientId || paired.deviceId}`;
             const saved = accounts.addPairedHost(account.id, {
               hostId,
@@ -505,6 +506,7 @@ export function createServer(options = {}) {
             cmClient.close();
           })
           .catch((err) => {
+            console.error(`[cloud-pair] error account=${account.id}: ${err?.message || err}`);
             entry.state = 'error';
             entry.error = err?.message || 'Eşleştirme başarısız';
             cmClient.close();

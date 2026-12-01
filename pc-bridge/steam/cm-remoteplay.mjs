@@ -194,17 +194,37 @@ export class CmRemotePlayClient extends EventEmitter {
       return;
     }
 
-    if (msg.remote_packet?.payload) {
-      const raw = Buffer.from(msg.remote_packet.payload);
-      const pkt = decodeBroadcastPacket(raw);
-      if (pkt) {
-        this.emit('remotePacket', {
-          raw,
-          header: pkt.header,
-          body: pkt.body,
-          msgType: pkt.header?.msg_type,
-          srcClientId: pkt.header?.client_id ? String(pkt.header.client_id) : null,
-        });
+    const payloads = msg.remote_packet?.payload;
+    if (Array.isArray(payloads) && payloads.length > 0) {
+      for (const item of payloads) {
+        if (!item || !item.length) continue;
+        const raw = Buffer.from(item);
+        console.log(`[cm] reply_packet len=${raw.length} head=${raw.subarray(0, 16).toString('hex')}`);
+        const pkt = decodeBroadcastPacket(raw);
+        if (pkt) {
+          console.log(`[cm] broadcast msg_type=${pkt.header?.msg_type} client_id=${pkt.header?.client_id}`);
+          this.emit('remotePacket', {
+            raw,
+            header: pkt.header,
+            body: pkt.body,
+            msgType: pkt.header?.msg_type,
+            srcClientId: pkt.header?.client_id ? String(pkt.header.client_id) : null,
+          });
+          continue;
+        }
+        try {
+          const resp = decodeMessage(CMsgRemoteDeviceAuthorizationResponse, raw);
+          if (resp && (resp.result !== undefined || resp.steamid || resp.auth_key?.length)) {
+            console.log(`[cm] raw auth_response result=${resp.result} steamid=${resp.steamid}`);
+            this.emit('remotePacket', {
+              raw,
+              header: { msg_type: ERemoteClientBroadcastMsg.k_ERemoteDeviceAuthorizationResponse },
+              body: raw,
+              msgType: ERemoteClientBroadcastMsg.k_ERemoteDeviceAuthorizationResponse,
+              srcClientId: null,
+            });
+          }
+        } catch {}
       }
     }
 
@@ -277,6 +297,8 @@ export class CmRemotePlayClient extends EventEmitter {
       });
     });
 
+    console.log(`[cm-pair] SetPairingInfo OK (pin=${pin}, deviceId=${deviceId}), waiting for host response...`);
+
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.off('remotePacket', onPkt);
@@ -291,6 +313,7 @@ export class CmRemotePlayClient extends EventEmitter {
         } catch {
           return;
         }
+        console.log(`[cm-pair] auth_response result=${resp.result} steamid=${resp.steamid} authKeyLen=${resp.auth_key?.length || 0} tokenLen=${resp.device_token?.length || 0}`);
         clearTimeout(timer);
         this.off('remotePacket', onPkt);
         if (resp.result !== 0) {
@@ -309,6 +332,7 @@ export class CmRemotePlayClient extends EventEmitter {
           secretKey = tempSecret;
         }
         if (!secretKey) {
+          console.error(`[cm-pair] X25519 key exchange verification failed for deviceId=${deviceId}`);
           reject(new Error('Steam X25519 anahtar doğrulaması başarısız'));
           return;
         }

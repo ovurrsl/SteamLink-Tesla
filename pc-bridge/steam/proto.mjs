@@ -1360,7 +1360,7 @@ message CRemoteClient_RemotePacket_Notification {
   optional bytes payload = 4;
 }
 message CRemoteClient_RemotePacket_Server {
-  optional bytes payload = 1;
+  repeated bytes payload = 1;
 }
 message CRemoteClient_NotifyOffline_Notification {
   optional fixed64 session_id = 1;
