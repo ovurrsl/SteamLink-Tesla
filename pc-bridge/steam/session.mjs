@@ -741,19 +741,35 @@ export function requestStream(options) {
             onSecretUpdated?.(Buffer.from(currentSecret));
           }
           const encrypted = symmetricEncrypt(challenge, currentSecret);
-          const proofResp = encodeBroadcastPacket(
-            {
-              client_id: String(clientId),
-              msg_type: ERemoteClientBroadcastMsg.k_ERemoteDeviceProofResponse,
-            },
-            {
-              response: encrypted,
-              request_id: requestId,
-              updated_secret: Boolean(proofReq.update_secret),
-            },
-            CMsgRemoteDeviceProofResponse,
-          );
-          sock.send(proofResp, rinfo.port || targetPort, rinfo.address || targetHost);
+          if (cmClient) {
+            cmClient.sendBroadcastPacket(
+              steamId,
+              {
+                client_id: String(clientId),
+                msg_type: ERemoteClientBroadcastMsg.k_ERemoteDeviceProofResponse,
+              },
+              {
+                response: encrypted,
+                request_id: requestId,
+                updated_secret: Boolean(proofReq.update_secret),
+              },
+              CMsgRemoteDeviceProofResponse,
+            );
+          } else {
+            const proofResp = encodeBroadcastPacket(
+              {
+                client_id: String(clientId),
+                msg_type: ERemoteClientBroadcastMsg.k_ERemoteDeviceProofResponse,
+              },
+              {
+                response: encrypted,
+                request_id: requestId,
+                updated_secret: Boolean(proofReq.update_secret),
+              },
+              CMsgRemoteDeviceProofResponse,
+            );
+            sock.send(proofResp, rinfo.port || targetPort, rinfo.address || targetHost);
+          }
           onProgress?.({ state: 'proof_request', challengeBytes: challenge.length });
         } catch {
           // Ignore malformed proof request
