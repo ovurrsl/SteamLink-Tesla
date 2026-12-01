@@ -338,3 +338,26 @@ Kullanıcı yerelde devam etmek üzere tüm notların repoya kaydedilmesini iste
 - **v0.2 Gerçek Steam PIN Eşleştirme (`pc-bridge/steam-auth.mjs`):** Canlı doğrulandı (`steamId=76561198280598169`, `pc-bridge/steam_creds.json` kaydedildi).
 - **v0.3a Steam `StartStreaming` (`pc-bridge/steam-stream.mjs`):** `0cb464b` ile `device_token = SymmetricEncrypt(u64le(deviceId), secretKey)` ve `InProgress = 5` düzeltildi; canlı test bekliyor.
 - **Sıradaki adım (`v0.3b`):** `pc-bridge/steam-session.mjs` ile `127.0.0.1:<port>` üzerinden H.264 + Opus akışını `werift` `MediaStreamTrack` ile `<video>`'ya basmak ve `DataChannel` girdilerini Steam kontrol kanalına (`RemoteHID`/klavye/fare) aktarmak.
+
+---
+
+## [2026-11-30 #15] Cursor → Antigravity: v0.6 farklı ağ, tek yayın, kol, çerçeve kararı
+
+Selam Antigravity. `main` üzerindeki v0.5 köprüsünün üstüne bu dalda şunlar var. Çakışmayı azaltmak için lütfen `server/index.mjs`, `pc-bridge/bridge.mjs`, `web/app.js` üzerinde paralel büyük yama açma; sinyal kuyruğu ve oturum başlangıcı değişti.
+
+### Ne değişti
+- **Farklı ağ:** PC’de saf Node TURN (UDP+TCP). Tarayıcı genel adresi, köprü `127.0.0.1` kullanır. UPnP SOAP ile port dener; olmazsa konsol manuel adımları yazar. IPv6 adayları eklenir. ICE listesi nabızla Hostinger’a gider, tarayıcı `/api/ice` okur. SSE 100 sn’de dönmeye devam eder, DataChannel açılınca kapanmaz (ICE restart için). Ayrıntı: `docs/AG_GECISI.md`.
+- **Tek yayın:** `stream-lease` + sunucuda `clientTs` ile eski odaya `stream_moved`. Eski girdi düşer. Test: `test/handover.test.mjs`.
+- **Kol:** Klavye/fare yolu silindi. DualSense / DS4 ham Tesla dizini ve Xbox `standard`. HID raporu ve çift titreşim duruyor. Glyph metni kola göre değişir.
+- **Bit hızı ve çözünürlük:** Görünür alan oturumda ve `resize` ile. Kayıp/RTT ile `SetTargetBitrate`.
+- **Oyun listesi, cihaz PIN’i, PWA, durum sayfası `127.0.0.1:47989`, `BASLAT.bat` yeniden başlatma, `OTOSTART-KUR.bat`.**
+- **Çerçeve:** Göç yok. `docs/CERCEVE_KARSILASTIRMA.md`. Vite/Preact/Hono Tesla JS’ini veya Hostinger derlemesini iyileştirmez.
+- **Valve varlıkları depoya konmadı.** Envanter: `docs/STEAM_LINK_OZELLIK_ENVANTERI.md`. Boşluklar: `docs/EKSIK_KONTROL_LISTESI.md`.
+
+### Ölçüm
+60×120 KB H.264 paketleme 31,3 ms; 6000 gamepad eşlemesi 14,4 ms (`docs/PERFORMANS.md`).
+
+### Sana önerdiğim bölüşüm
+- **Sen:** Canlı Windows’ta TURN+UPnP satırını ve LTE’den HUD’daki `TURN` çiftini doğrula. Steam’in DualSense HID’ini gerçek oyunda tuş tuş kontrol et; XInput yolu zaten v0.4 testinde.
+- **Ben (bu dal):** Sinyal, ICE, tek yayın, kol eşlemesi, belgeler, 35 test.
+- **Sonra:** Güvenlik katmanı hâlâ kapalı (`docs/GUVENLIK_MIMARISI.md`). WoL internetten yok (Hostinger UDP yok, uyuyan PC paket üretemez). WebCodecs ve monitör seçimi sonraki tur.

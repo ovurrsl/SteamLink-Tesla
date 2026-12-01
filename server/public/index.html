@@ -4,91 +4,76 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Steam Link</title>
-  <link rel="stylesheet" href="./style.css?v=0.5.0" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#142233" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./style.css?v=0.6.1" />
+  <link rel="stylesheet" href="./home.css?v=0.6.1" />
 </head>
 <body>
-  <div class="app">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-badge" aria-hidden="true">
-          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="slBadgeGrad" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#66c0f4" />
-                <stop offset="100%" stop-color="#1467b3" />
-              </linearGradient>
-            </defs>
-            <circle cx="18" cy="18" r="17" fill="url(#slBadgeGrad)" />
-            <circle cx="23.2" cy="13.2" r="4.6" stroke="#ffffff" stroke-width="2.2" />
-            <circle cx="23.2" cy="13.2" r="1.8" fill="#ffffff" />
-            <circle cx="13.5" cy="23.5" r="3.4" stroke="#ffffff" stroke-width="2.2" />
-            <path d="M19.3 15.8L15.6 20.8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" />
-            <path d="M8.2 19.8L12.6 22.3" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" />
-          </svg>
-        </div>
-        <span class="brand-title">STEAM LINK</span>
-      </div>
-
-      <div class="topbar-right">
-        <form class="user-key-bar" id="userKeyForm" autocomplete="off">
-          <label class="user-key-label" for="userKeyInput">Kullanıcı Kodu</label>
-          <input
-            class="user-key-input"
-            id="userKeyInput"
-            type="text"
-            maxlength="48"
-            placeholder="ör. ali-pc"
-            aria-label="Kullanıcı Kodu"
-            spellcheck="false"
-          />
-          <button class="user-key-btn" id="btnConnectUser" type="submit">Bağlan</button>
-        </form>
-
-        <div class="status-pills">
-          <div class="pill" id="pillNet">Ağ: Hazır</div>
-          <div class="pill" id="pillPad">Kol: Bekleniyor</div>
-          <button class="icon-btn" id="btnSettings" type="button" title="Ayarlar" aria-label="Ayarlar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="3.2" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-            </svg>
-          </button>
-        </div>
-      </div>
-    </header>
-
-    <main class="center">
-      <div class="shelf" id="hostShelf" role="region" aria-label="Bilgisayarlar">
-        <div class="host-card">
-          <div class="host-icon" aria-hidden="true">
-            <svg class="monitor-svg" viewBox="0 0 96 76" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <rect x="8" y="6" width="80" height="50" rx="5" fill="#0d1724" stroke="#66c0f4" stroke-opacity="0.45" stroke-width="2.5" />
-              <rect x="13" y="11" width="70" height="40" rx="2.5" fill="#172b42" />
-              <path d="M40 56L37 66H59L56 56" fill="#2b4562" />
-              <rect x="28" y="65" width="40" height="4" rx="2" fill="#4f6d8e" />
-            </svg>
-          </div>
-          <div class="host-name">Bilgisayar Aranıyor...</div>
-          <div class="host-meta">PC köprüsü bekleniyor</div>
-        </div>
-      </div>
-
-      <div class="actions">
-        <button class="btn-play" id="btnPlay" type="button" disabled>Oynamaya Başla</button>
-        <button class="btn-secondary" id="btnPin" type="button" disabled>PIN ile Eşleştir</button>
-        <button class="btn-secondary" id="btnRefresh" type="button">Yenile</button>
-      </div>
-
-      <div class="status-line" id="statusLine" role="status" aria-live="polite"></div>
-    </main>
-
-    <footer class="hintbar">
-      <div class="hint"><span class="badge a">A</span> Oynamaya Başla / Seç</div>
-      <div class="hint"><span class="badge x">X</span> Ayarlar</div>
-      <div class="hint"><span class="badge y">Y</span> Bilgisayarları Yenile</div>
-      <div class="hint"><span class="badge b">B</span> Geri / Kapat</div>
-    </footer>
+  <div class="sl-bg" aria-hidden="true">
+    <span class="bokeh b1"></span>
+    <span class="bokeh b2"></span>
+    <span class="bokeh b3"></span>
+    <span class="bokeh b4"></span>
+    <span class="bokeh b5"></span>
   </div>
+  <div class="app">
+    <div class="home-stage sl-stage" id="homeStage">
+      <h1 class="sl-title">Steam Link</h1>
+      <p class="sl-sub">Stream games from your computer with Steam.</p>
+      <div class="sl-top-actions">
+        <button class="sl-round" id="btnSettings" type="button" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+        <button class="sl-round" id="btnHelp" type="button" aria-label="Help">?</button>
+      </div>
+      <button class="sl-start" id="btnPlay" type="button">
+        <span class="sl-play-badge" aria-hidden="true"><span class="sl-play-tri"></span></span>
+        <span class="sl-start-label">Start Playing</span>
+      </button>
+      <button class="sl-status" id="btnHostRow" type="button" data-nav="skip">
+        <svg class="sl-status-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="16" rx="1.5" fill="none" stroke="#fff" stroke-width="2"/><path d="M11 25h10M16 21v4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
+        <span class="sl-status-label" id="rowHostName">No Computer</span>
+        <span class="sl-mark bad" id="rowHostMark" aria-hidden="true"></span>
+      </button>
+      <div class="sl-status" id="btnPadRow">
+        <svg class="sl-status-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="10" width="24" height="12" rx="6" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 16h5M12.5 13.5v5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span class="sl-status-label" id="rowPadName">No Controller</span>
+        <span class="sl-mark bad" id="rowPadMark" aria-hidden="true"></span>
+      </div>
+      <div class="sl-status" id="btnNetRow">
+        <svg class="sl-status-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 14a12 12 0 0 1 20 0M10 18a7 7 0 0 1 12 0" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="23" r="1.6" fill="#fff"/></svg>
+        <span class="sl-status-label" id="rowNetName">No Connection</span>
+        <span class="sl-mark bad" id="rowNetMark" aria-hidden="true"></span>
+      </div>
+    </div>
+    <p class="sr-only" id="statusLine" role="status" aria-live="polite"></p>
+    <span id="pillNet" hidden></span>
+    <span id="pillPad" hidden></span>
+
+  </div>
+
+  <section class="sl-overlay" id="hostSelect" hidden>
+    <div class="home-stage sl-stage">
+      <h1 class="sl-title sl-title-sm">Select Computer</h1>
+      <div class="host-shelf" id="hostShelf"></div>
+      <button class="sl-round sl-back" id="btnCloseHosts" type="button" aria-label="Back">B</button>
+    </div>
+  </section>
+
+  <section class="sl-overlay" id="helpView" hidden>
+    <div class="home-stage sl-stage">
+      <h1 class="sl-title sl-title-sm">Help</h1>
+      <p class="sl-help-copy">Pair this screen once with the PIN shown on the PC. Use a controller to move. Start Playing begins the stream. Settings holds the user code, quality, and audio.</p>
+      <button class="sl-round sl-back" id="btnCloseHelp" type="button" aria-label="Back">B</button>
+    </div>
+  </section>
 
   <!-- Steam Link 4 Haneli PIN Modalı (z-index: 60 ile her zaman en üstte) -->
   <dialog class="modal-dialog" id="pinModal" closedby="closerequest" aria-labelledby="pinTitle">
@@ -193,6 +178,12 @@
                   </div>
                 </div>
 
+                <div class="game-shelf" id="gameShelf" aria-label="Oyunlar"></div>
+                <form class="user-key-bar settings-user-key" id="userKeyForm" autocomplete="off">
+                  <label class="user-key-label" for="userKeyInput">Kullanıcı Kodu</label>
+                  <input class="user-key-input" id="userKeyInput" type="text" maxlength="48" placeholder="ör. ali-pc" aria-label="Kullanıcı Kodu" spellcheck="false" />
+                  <button class="user-key-btn" id="btnConnectUser" type="submit">Bağlan</button>
+                </form>
                 <div class="settings-card">
                   <div class="setting-row">
                     <div class="setting-label">
@@ -281,7 +272,7 @@
               <div class="tab-panel-body">
                 <div class="panel-heading">
                   <h2>Ses</h2>
-                  <p>Ayrılmış sıfır tamponlu Opus ses çıkışını ve gecikme hedefini yapılandırın.</p>
+                  <p>Ses, ilk dokunuştan sonra açılır. Araç hareket halindeyken Tesla görüntüyü durdurabilir; ses sürebilir. Mikrofon istenmez.</p>
                 </div>
 
                 <div class="settings-card">
@@ -320,18 +311,10 @@
               <div class="tab-panel-body">
                 <div class="panel-heading">
                   <h2>Kontrolcü</h2>
-                  <p>Oyun kolu, dokunmatik sanal kontrolcü ve klavye/fare davranışını düzenleyin.</p>
+                  <p>Oyun kolu ve dokunmatik sanal kontrolcü. Klavye ve fare bu sürümde yok.</p>
                 </div>
 
                 <div class="settings-card">
-                  <div class="setting-row">
-                    <label class="setting-label" for="chkKbMouse">
-                      <span>Klavye ve Fare Girişi</span>
-                      <small>Yayın sırasında klavye/fare olaylarını PC'ye ilet</small>
-                    </label>
-                    <input type="checkbox" id="chkKbMouse" switch checked />
-                  </div>
-
                   <div class="setting-row setting-row-range">
                     <div class="setting-range-head">
                       <label class="setting-label" for="rngDeadzone">
@@ -389,6 +372,8 @@
                   <div class="net-test-actions">
                     <button class="btn-play btn-net-test" id="btnNetworkTest" type="button">Ağ Testini Başlat</button>
                   </div>
+                  <div class="net-results" id="natBox">Köprü ICE bilgisini gönderince yönlendirme notu burada görünür.</div>
+                  <div class="net-results" id="iceDiagBody">Seçilen ICE çifti yayın sırasında görünür.</div>
                   <div class="net-results" id="networkTestResult" aria-live="polite">
                     <div class="net-placeholder">Sonuçları görmek için ağ testini başlatın.</div>
                   </div>
@@ -419,8 +404,18 @@
       <div class="audio-overlay-sub">Tarayıcı otomatik sesi engelledi. Devam etmek için dokunun.</div>
     </div>
 
+    <div class="moved-overlay" id="movedOverlay" hidden>
+      <h2>Yayın taşındı</h2>
+      <p id="movedText">Yayın başka bir cihaza taşındı.</p>
+    </div>
+    <div class="stream-menu" id="streamMenu" hidden>
+      <button type="button" id="btnStreamResume">Resume</button>
+      <button type="button" id="btnDisconnectMenu">Disconnect</button>
+      <p id="streamMenuStats"></p>
+    </div>
     <div class="stream-hud">
       <span class="stream-stats" id="streamStats">ICE: bekleniyor | RTT: -- | -- | Ses: --</span>
+      <button class="sl-round sl-hud-gear" id="btnStreamMenu" type="button" aria-label="Menu">⚙</button>
       <button class="btn-hud-icon" id="btnTouchToggle" type="button" title="Dokunmatik Kontrolcüyü Aç / Kapat" aria-label="Dokunmatik Kontrolcüyü Aç / Kapat" aria-pressed="false">🎮</button>
       <button class="btn-hud-mute" id="btnMute" type="button" title="Sesi Aç / Kapat">🔊</button>
       <button class="btn-hud-disconnect" id="btnDisconnect" type="button">Bağlantıyı Kes</button>
@@ -481,6 +476,11 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=0.5.0"></script>
+  <script type="module" src="./app.js?v=0.6.1"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  </script>
 </body>
 </html>

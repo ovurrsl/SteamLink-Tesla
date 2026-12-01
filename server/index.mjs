@@ -27,7 +27,76 @@ const ID_RE = /^[a-zA-Z0-9_.-]{1,64}$/;
 const SSE_ROTATE_MS = 100_000;
 const SSE_PING_MS = 20_000;
 const CLEANUP_INTERVAL_MS = 30_000;
-const MAX_JSON_BYTES = 128 * 1024;
+const MAX_JSON_BYTES = 256 * 1024;
+const DEVICE_KEY_RE = /^[a-zA-Z0-9_-]{6,80}$/;
+
+export function sanitizeDeviceKey(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return DEVICE_KEY_RE.test(trimmed) ? trimmed : null;
+}
+
+export function sanitizeIceConfig(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const list = Array.isArray(raw.iceServers) ? raw.iceServers : [];
+  const iceServers = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const urls = Array.isArray(entry.urls) ? entry.urls : (typeof entry.urls === 'string' ? [entry.urls] : []);
+    const clean = urls
+      .filter((url) => typeof url === 'string' && /^(stun|stuns|turn|turns):/i.test(url))
+      .slice(0, 8);
+    if (!clean.length) continue;
+    const out = { urls: clean.length === 1 ? clean[0] : clean };
+    if (typeof entry.username === 'string' && entry.username) out.username = entry.username.slice(0, 128);
+    if (typeof entry.credential === 'string' && entry.credential) out.credential = entry.credential.slice(0, 256);
+    iceServers.push(out);
+    if (iceServers.length >= 6) break;
+  }
+  const natIn = raw.nat && typeof raw.nat === 'object' ? raw.nat : {};
+  const manual = Array.isArray(natIn.manual)
+    ? natIn.manual.filter((line) => typeof line === 'string').slice(0, 8).map((line) => line.slice(0, 240))
+    : [];
+  return {
+    iceServers,
+    nat: {
+      publicIp: typeof natIn.publicIp === 'string' ? natIn.publicIp.slice(0, 64) : null,
+      ipv6: Array.isArray(natIn.ipv6) ? natIn.ipv6.filter((ip) => typeof ip === 'string').slice(0, 4) : [],
+      portMapOk: Boolean(natIn.portMapOk),
+      portMapMethod: typeof natIn.portMapMethod === 'string' ? natIn.portMapMethod.slice(0, 24) : null,
+      turnUdp: Number.isFinite(Number(natIn.turnUdp)) ? Number(natIn.turnUdp) : null,
+      turnTcp: Number.isFinite(Number(natIn.turnTcp)) ? Number(natIn.turnTcp) : null,
+      manual,
+    },
+  };
+}
+
+export function sanitizeGames(raw) {
+  if (!Array.isArray(raw)) return [];
+  const games = [];
+  for (const row of raw) {
+    const appid = String(row?.appid ?? '').trim();
+    const name = String(row?.name ?? '').trim();
+    if (!/^\d{1,10}$/.test(appid) || !name) continue;
+    games.push({ appid, name: name.slice(0, 80) });
+    if (games.length >= 200) break;
+  }
+  return games;
+}
+
+export function pushRoomSignal(queue, msg, max) {
+  if (msg.type === 'offer' || msg.type === 'answer' || msg.type === 'stream_moved') {
+    const idx = queue.findIndex((item) => item.type === msg.type && item.from === msg.from);
+    if (idx >= 0) queue.splice(idx, 1);
+  }
+  queue.push(msg);
+  while (queue.length > max) {
+    const drop = queue.findIndex((item) => item.type !== 'offer' && item.type !== 'answer' && item.type !== 'stream_moved');
+    if (drop >= 0) queue.splice(drop, 1);
+    else queue.shift();
+  }
+  return queue;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -36,6 +105,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 /**
@@ -129,9 +199,10 @@ export function createServer(options = {}) {
   const cleanupIntervalMs = options.cleanupIntervalMs ?? CLEANUP_INTERVAL_MS;
 
   // RAM'de tutulan hafif durum (Hostinger disk/inode yükü = 0)
-  const hosts = new Map();       // `${userKey}:${hostId}` -> { userKey, hostId, name, steamFound, localIp, lastSeen }
+  const hosts = new Map();       // `${userKey}:${hostId}` -> { userKey, hostId, name, steamFound, localIp, lastSeen, games, ice }
   const hostStreams = new Map(); // `${userKey}:${hostId}` -> Set<ServerResponse>
   const roomStreams = new Map(); // roomId -> { host: Set<res>, client: Set<res>, queue: [], createdAt, lastActivity, userKey }
+  const activeStreams = new Map(); // `${userKey}:${hostId}` -> { roomId, deviceKey, generation, clientTs }
 
   function pruneExpiredHosts(now = Date.now()) {
     for (const [key, h] of hosts) {
@@ -258,6 +329,7 @@ export function createServer(options = {}) {
         const compositeKey = `${userKey}:${hostId}`;
         const now = Date.now();
         ensureHostCapacity(compositeKey, now);
+        const previous = hosts.get(compositeKey);
         hosts.delete(compositeKey);
         hosts.set(compositeKey, {
           userKey,
@@ -266,6 +338,8 @@ export function createServer(options = {}) {
           steamFound: Boolean(b.steamFound),
           localIp: String(b.localIp || '').slice(0, 64),
           lastSeen: now,
+          games: b.games === undefined ? (previous?.games || []) : sanitizeGames(b.games),
+          ice: b.ice === undefined ? (previous?.ice || null) : sanitizeIceConfig(b.ice),
         });
         return sendJson(res, 200, { ok: true });
       } catch (e) {
@@ -289,6 +363,8 @@ export function createServer(options = {}) {
             steamFound: h.steamFound,
             localIp: h.localIp,
             lastSeen: h.lastSeen,
+            games: h.games || [],
+            nat: h.ice?.nat || null,
           });
         }
       }
@@ -362,11 +438,51 @@ export function createServer(options = {}) {
         const listeners = hostStreams.get(compositeKey);
         const mode = typeof b.mode === 'string' && b.mode.trim() ? b.mode.trim() : 'stream';
         const quality = typeof b.quality === 'string' && b.quality.trim() ? b.quality.trim() : 'balanced';
+        const deviceKey = sanitizeDeviceKey(b.deviceKey);
+        const gameId = /^\d{1,10}$/.test(String(b.gameId || '')) ? String(b.gameId) : null;
+        const viewport = b.viewport && Number(b.viewport.w) > 0 && Number(b.viewport.h) > 0
+          ? { w: Math.round(Number(b.viewport.w)), h: Math.round(Number(b.viewport.h)) }
+          : null;
+        const clientTs = Number(b.clientTs);
+
+        if (mode === 'stream') {
+          const prev = activeStreams.get(compositeKey);
+          if (Number.isFinite(clientTs) && prev && Number.isFinite(prev.clientTs) && clientTs < prev.clientTs) {
+            return sendJson(res, 409, { ok: false, error: 'stale', activeRoomId: prev.roomId });
+          }
+          const generation = (prev?.generation || 0) + 1;
+          const next = {
+            roomId,
+            deviceKey: deviceKey || roomId,
+            generation,
+            clientTs: Number.isFinite(clientTs) ? clientTs : Date.now(),
+          };
+          activeStreams.set(compositeKey, next);
+          if (prev && prev.roomId !== roomId) {
+            const oldRoom = roomStreams.get(prev.roomId);
+            const moved = {
+              from: 'host',
+              type: 'stream_moved',
+              payload: { reason: prev.deviceKey === next.deviceKey ? 'same_device' : 'other_device' },
+            };
+            if (oldRoom) {
+              pushRoomSignal(oldRoom.queue, moved, maxRoomQueue);
+              oldRoom.lastActivity = Date.now();
+              for (const client of oldRoom.client) sendSse(client, 'signal', moved);
+            }
+          }
+        }
+
+        const startPayload = { roomId, mode, quality };
+        if (deviceKey) startPayload.deviceKey = deviceKey;
+        if (gameId) startPayload.gameId = gameId;
+        if (viewport) startPayload.viewport = viewport;
+        if (Number.isFinite(clientTs)) startPayload.clientTs = clientTs;
 
         let notified = 0;
         if (listeners) {
           for (const r of listeners) {
-            sendSse(r, 'session_start', { roomId, mode, quality });
+            sendSse(r, 'session_start', startPayload);
             notified++;
           }
         }
@@ -421,13 +537,26 @@ export function createServer(options = {}) {
         }
         const room = getRoom(roomId);
         const msg = { from, type, payload: b.payload };
-        if (room.queue.length < maxRoomQueue) room.queue.push(msg);
+        pushRoomSignal(room.queue, msg, maxRoomQueue);
         const target = from === 'host' ? room.client : room.host;
         for (const r of target) sendSse(r, 'signal', msg);
         return sendJson(res, 200, { ok: true });
       } catch (e) {
         return sendJson(res, 400, { ok: false, error: e.message });
       }
+    }
+
+    if (p === '/api/ice' && req.method === 'GET') {
+      const userKey = sanitizeUserKey(url.searchParams.get('u'));
+      const hostId = sanitizeId(url.searchParams.get('hostId'));
+      if (!userKey || !hostId) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
+      const host = hosts.get(`${userKey}:${hostId}`);
+      if (!host || host.userKey !== userKey) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
+      return sendJson(res, 200, {
+        ok: true,
+        iceServers: host.ice?.iceServers || [],
+        nat: host.ice?.nat || null,
+      });
     }
 
     // --- Statik Web Arayüzü (public/ veya ../web/) ---
@@ -439,10 +568,14 @@ export function createServer(options = {}) {
     try {
       const data = await fs.readFile(fullPath);
       const ext = path.extname(fullPath);
-      res.writeHead(200, {
+      const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Cache-Control': 'no-cache',
-      });
+      };
+      if (ext === '.html') {
+        headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+      }
+      res.writeHead(200, headers);
       return res.end(data);
     } catch {
       return res.writeHead(404).end('Not found');
