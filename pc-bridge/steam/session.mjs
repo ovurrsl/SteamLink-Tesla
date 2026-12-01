@@ -991,6 +991,8 @@ export class SteamSession extends EventEmitter {
       });
 
       this.sock.bind(0, () => {
+        try { this.sock.setRecvBufferSize(4 * 1024 * 1024); } catch {}
+        try { this.sock.setSendBufferSize(1024 * 1024); } catch {}
         this._sendConnect();
         this._connectTimer = setInterval(() => {
           if (this.state === 'connecting') {
@@ -1599,6 +1601,47 @@ export class SteamSession extends EventEmitter {
     this._sendRaw(pkt);
   }
 
+  _sendNack(channelId, rx, echoedTimestamp) {
+    if (!rx || rx.expectedId === null || rx.packets.size === 0) return;
+    const now = Date.now();
+    if (now - (rx.lastNackAt || 0) < 20) return;
+
+    const firstMissing = rx.expectedId & 0xffff;
+    let maxOff = 0;
+    for (const pid of rx.packets.keys()) {
+      const off = (pid - firstMissing) & 0xffff;
+      if (off > 0 && off < 512 && off > maxOff) {
+        maxOff = off;
+      }
+    }
+    if (maxOff === 0) return;
+
+    rx.lastNackAt = now;
+    const maskLen = Math.min(64, Math.ceil((maxOff + 1) / 8));
+    const body = Buffer.alloc(6 + maskLen);
+    body.writeUInt32LE(echoedTimestamp >>> 0, 0);
+    body.writeUInt16LE((firstMissing - 1) & 0xffff, 4);
+    for (let offset = 0; offset < maskLen * 8; offset++) {
+      if (rx.packets.has((firstMissing + offset) & 0xffff)) {
+        body[6 + (offset >> 3)] |= 1 << (offset & 7);
+      }
+    }
+
+    const pkt = serializeSessionPacket(
+      {
+        hasCrc: this.crcRequired,
+        type: PacketType.NACK,
+        srcConnectionId: this.connectionId,
+        dstConnectionId: this.hostConnectionId,
+        channelId,
+        fragmentId: 0,
+        packetId: firstMissing,
+      },
+      body,
+    );
+    this._sendRaw(pkt);
+  }
+
   _retransmitTick() {
     if (this.state === 'closed') return;
     const now = Date.now();
@@ -1806,11 +1849,11 @@ export class SteamSession extends EventEmitter {
       this._ackThrough(header.channelId, (contiguous + 1) & 0xffff);
       const maskLen = body.length - 6;
       for (let j = 0; j < maskLen; j++) {
-        let bits = body[6 + j];
-        for (let k = 0; bits; k++, bits >>= 1) {
+        const bits = body[6 + j];
+        for (let k = 0; k < 8; k++) {
           const id = (header.packetId + j * 8 + k) & 0xffff;
           const key = `${header.channelId}:${id}`;
-          if (bits & 1) {
+          if ((bits >> k) & 1) {
             this.outgoingReliable.delete(key);
           } else {
             const entry = this.outgoingReliable.get(key);
@@ -1827,7 +1870,7 @@ export class SteamSession extends EventEmitter {
     const ch = header.channelId;
     let rx = this.reliableRx.get(ch);
     if (!rx) {
-      rx = { expectedId: null, packets: new Map() };
+      rx = { expectedId: null, packets: new Map(), lastNackAt: 0 };
       this.reliableRx.set(ch, rx);
     }
 
@@ -1883,6 +1926,8 @@ export class SteamSession extends EventEmitter {
     if (deliveredAny || rel < 0) {
       const confirmedId = (rx.expectedId - 1) & 0xffff;
       this._sendAck(ch, confirmedId, header.sendTimestamp);
+    } else if (rel > 0) {
+      this._sendNack(ch, rx, header.sendTimestamp);
     }
   }
 
