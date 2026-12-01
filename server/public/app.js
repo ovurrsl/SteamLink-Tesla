@@ -1,4 +1,4 @@
-import { controllerLabel, hintFaces, normalizeGamepad } from './gamepad-map.js';
+import { controllerLabel, detectControllerKind, hintFaces, normalizeGamepad } from './gamepad-map.js';
 import { viewportToStreamSize } from './stream-prefs.js';
 
 // SteamLink-Tesla Tarayıcı İstemcisi v0.6
@@ -11,9 +11,12 @@ const userKeyForm = document.getElementById('userKeyForm');
 const userKeyInput = document.getElementById('userKeyInput');
 const btnConnectUser = document.getElementById('btnConnectUser');
 const btnPlay = document.getElementById('btnPlay');
-const btnPin = document.getElementById('btnPin');
-const btnRefresh = document.getElementById('btnRefresh');
+const btnPin = document.getElementById('btnPin') || document.getElementById('btnSettingsPin');
+const btnRefresh = document.getElementById('btnRefresh') || document.getElementById('btnSettingsRefresh');
 const btnSettings = document.getElementById('btnSettings');
+const btnHelp = document.getElementById('btnHelp');
+const hostSelect = document.getElementById('hostSelect');
+const helpView = document.getElementById('helpView');
 const statusLine = document.getElementById('statusLine');
 const pillNet = document.getElementById('pillNet');
 const pillPad = document.getElementById('pillPad');
@@ -583,16 +586,13 @@ async function refreshHosts() {
   if (!userKey) {
     hosts = [];
     selectedHostId = null;
-    btnPlay.disabled = true;
-    btnPin.disabled = true;
-    pillNet.textContent = 'Ağ: Kod Gerekli';
-    pillNet.classList.remove('ok');
-    hostShelf.innerHTML = `
-      <div class="host-card prompt-card">
-        <div class="host-icon" aria-hidden="true">${createKeySvg()}</div>
-        <div class="host-name">Kullanıcı Kodu Gerekli</div>
-        <div class="host-meta">PC köprüsündeki kodu üstte girin veya ?u=KOD linkiyle açın</div>
-      </div>`;
+    if (btnPin) btnPin.disabled = true;
+    if (pillNet) {
+      pillNet.textContent = 'Ağ: Kod Gerekli';
+      pillNet.classList.remove('ok');
+    }
+    setHomeRow('rowHostName', 'rowHostMark', 'No Computer', false);
+    setHomeRow('rowNetName', 'rowNetMark', 'No Connection', false);
     renderSettingsComputerPanel();
     setStatus('Devam etmek için PC köprüsündeki Kullanıcı Kodunu üstte girin.');
     return;
@@ -604,59 +604,57 @@ async function refreshHosts() {
     const data = await r.json();
     hosts = data.hosts || [];
     renderHosts();
-    pillNet.textContent = `Ağ: ${hosts.length} PC bulundu`;
-    pillNet.classList.toggle('ok', hosts.length > 0);
+    if (pillNet) {
+      pillNet.textContent = `Ağ: ${hosts.length} PC bulundu`;
+      pillNet.classList.toggle('ok', hosts.length > 0);
+    }
     setStatus(hosts.length ? '' : 'Açık PC bulunamadı. Windows bilgisayarda pc-bridge (node bridge.mjs) çalıştırın.');
   } catch (e) {
     setStatus('Sunucuya erişilemedi: ' + e.message);
   }
 }
 
+function setHomeRow(nameId, markId, label, ok) {
+  const name = document.getElementById(nameId);
+  const mark = document.getElementById(markId);
+  if (name) name.textContent = label;
+  if (mark) {
+    mark.classList.toggle('ok', Boolean(ok));
+    mark.classList.toggle('bad', !ok);
+    mark.classList.toggle('alert', !ok);
+  }
+}
+
 function renderHosts() {
   if (!hosts.length) {
     selectedHostId = null;
-    btnPlay.disabled = true;
-    btnPin.disabled = true;
-    hostShelf.innerHTML = `
-      <div class="host-card">
-        <div class="host-icon" aria-hidden="true">${createMonitorSvg('empty')}</div>
-        <div class="host-name">Bilgisayar Bulunamadı</div>
-        <div class="host-meta">PC'de bridge.mjs başlatın</div>
-      </div>`;
+    if (btnPin) btnPin.disabled = true;
+    setHomeRow('rowHostName', 'rowHostMark', 'No Computer', false);
+    setHomeRow('rowNetName', 'rowNetMark', 'No Connection', false);
+    if (hostShelf) hostShelf.innerHTML = '';
     renderSettingsComputerPanel();
+    renderGames();
     return;
   }
   if (!selectedHostId || !hosts.some((h) => h.hostId === selectedHostId)) {
     selectedHostId = hosts[0].hostId;
   }
-  btnPlay.disabled = false;
-  btnPin.disabled = false;
-  hostShelf.innerHTML = hosts.map((h) => {
-    const ready = Boolean(h.steamFound);
-    return `
-      <div class="host-card ${h.hostId === selectedHostId ? 'selected' : ''}" tabindex="0" role="button" aria-pressed="${h.hostId === selectedHostId}" data-id="${escapeHtml(h.hostId)}">
-        <div class="host-icon" aria-hidden="true">${createMonitorSvg(ready ? 'ready' : 'waiting')}</div>
-        <div class="host-name">${escapeHtml(h.name || 'Windows PC')}</div>
-        <div class="host-meta ${ready ? 'ready' : 'waiting'}">
-          ${ready ? '● Steam Hazır' : '● Steam Bekleniyor'}
-        </div>
-      </div>`;
-  }).join('');
-
-  hostShelf.querySelectorAll('.host-card[data-id]').forEach((el) => {
-    el.addEventListener('click', () => {
-      selectedHostId = el.dataset.id;
-      renderHosts();
-    });
-    el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
+  if (btnPin) btnPin.disabled = false;
+  const current = hosts.find((h) => h.hostId === selectedHostId);
+  setHomeRow('rowHostName', 'rowHostMark', current?.name || 'Computer', Boolean(current?.steamFound));
+  setHomeRow('rowNetName', 'rowNetMark', 'Good Connection', true);
+  if (hostShelf) {
+    hostShelf.innerHTML = hosts.map((h) => `
+      <button type="button" class="host-row ${h.hostId === selectedHostId ? 'selected' : ''}" data-id="${escapeHtml(h.hostId)}">${escapeHtml(h.name || 'Computer')}</button>
+    `).join('');
+    hostShelf.querySelectorAll('[data-id]').forEach((el) => {
+      el.addEventListener('click', () => {
         selectedHostId = el.dataset.id;
         renderHosts();
-      }
+        if (hostSelect) hostSelect.hidden = true;
+      });
     });
-  });
-
+  }
   renderSettingsComputerPanel();
   renderGames();
 }
@@ -1323,11 +1321,18 @@ function getActiveGamepads() {
 
 function updateGamepadPill(pads) {
   if (pads.length > 0) {
-    pillPad.textContent = 'Kol: ' + pads[0].id.slice(0, 22);
-    pillPad.classList.add('ok');
+    const label = controllerLabel(detectControllerKind(pads[0].id));
+    if (pillPad) {
+      pillPad.textContent = 'Kol: ' + label;
+      pillPad.classList.add('ok');
+    }
+    setHomeRow('rowPadName', 'rowPadMark', label, true);
   } else {
-    pillPad.textContent = 'Kol: Bağlı Değil';
-    pillPad.classList.remove('ok');
+    if (pillPad) {
+      pillPad.textContent = 'Kol: Bağlı Değil';
+      pillPad.classList.remove('ok');
+    }
+    setHomeRow('rowPadName', 'rowPadMark', 'No Controller', false);
   }
 }
 
@@ -1623,11 +1628,15 @@ function isElementVisible(el) {
 function getNavigationScope() {
   if (pinModal.open) return pinModal;
   if (isSettingsOpen()) return settingsView;
+  if (hostSelect && !hostSelect.hidden) return hostSelect;
+  if (helpView && !helpView.hidden) return helpView;
+  const streamMenu = document.getElementById('streamMenu');
+  if (streamMenu && !streamMenu.hidden) return streamMenu;
   return document.querySelector('.app');
 }
 
 function getSpatialCandidates(scope) {
-  const selector = '.host-card[data-id], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled)';
+  const selector = '.host-row[data-id], button:not(:disabled):not([data-nav="skip"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled)';
   return [...scope.querySelectorAll(selector)].filter((el) => isElementVisible(el));
 }
 
@@ -1758,18 +1767,18 @@ function activateFocusedMenuElement() {
     return;
   }
 
-  if (el.classList.contains('host-card') && el.dataset.id) {
-    if (selectedHostId !== el.dataset.id) {
-      selectedHostId = el.dataset.id;
-      renderHosts();
-      const refreshed = hostShelf.querySelector(`.host-card[data-id="${CSS.escape(selectedHostId)}"]`);
-      refreshed?.focus();
-    } else if (!btnPlay.disabled) {
-      startWebRtcSession('stream');
-    }
+  if (el.classList.contains('host-row') && el.dataset.id) {
+    selectedHostId = el.dataset.id;
+    renderHosts();
+    if (hostSelect) hostSelect.hidden = true;
+    btnPlay?.focus();
     return;
   }
-
+  if (el.id === 'btnHostRow') {
+    if (hostSelect) hostSelect.hidden = false;
+    hostSelect?.querySelector('[data-id], button')?.focus();
+    return;
+  }
   if (el.tagName === 'SELECT') {
     const nextIdx = (el.selectedIndex + 1) % el.options.length;
     el.selectedIndex = nextIdx;
@@ -1949,6 +1958,38 @@ btnSettingsPin.addEventListener('click', startPinPairingFlow);
 btnRefresh.addEventListener('click', refreshHosts);
 btnSettingsRefresh.addEventListener('click', refreshHosts);
 btnSettings.addEventListener('click', () => openSettingsView());
+btnHelp?.addEventListener('click', () => { if (helpView) helpView.hidden = false; });
+document.getElementById('btnCloseHelp')?.addEventListener('click', () => { if (helpView) helpView.hidden = true; btnHelp?.focus(); });
+document.getElementById('btnHostRow')?.addEventListener('click', () => { if (hostSelect) hostSelect.hidden = false; });
+document.getElementById('btnCloseHosts')?.addEventListener('click', () => { if (hostSelect) hostSelect.hidden = true; });
+document.getElementById('btnStreamMenu')?.addEventListener('click', () => {
+  const menu = document.getElementById('streamMenu');
+  if (!menu) return;
+  menu.hidden = !menu.hidden;
+  const stats = document.getElementById('streamMenuStats');
+  if (stats) stats.textContent = streamStats?.textContent || '';
+});
+document.getElementById('btnStreamResume')?.addEventListener('click', () => {
+  const menu = document.getElementById('streamMenu');
+  if (menu) menu.hidden = true;
+});
+document.getElementById('btnDisconnectMenu')?.addEventListener('click', () => {
+  document.getElementById('btnDisconnect')?.click();
+});
+
+function fitStages() {
+  const scale = Math.min(window.innerWidth / 1024, window.innerHeight / 498);
+  const x = (window.innerWidth - 1024 * scale) / 2;
+  const y = (window.innerHeight - 498 * scale) / 2;
+  document.querySelectorAll('.sl-stage').forEach((stage) => {
+    stage.style.transform = `scale(${scale})`;
+    stage.style.left = `${x}px`;
+    stage.style.top = `${y}px`;
+  });
+}
+fitStages();
+window.addEventListener('resize', fitStages);
+btnPlay?.focus();
 btnClosePin.addEventListener('click', closePinModal);
 btnCloseSettings.addEventListener('click', closeSettingsView);
 
@@ -2077,7 +2118,10 @@ if (preview) {
   }];
   selectedHostId = 'onizleme';
   userKey = userKey || 'onizleme';
+  hosts[0].name = 'Home';
   renderHosts();
+  setHomeRow('rowPadName', 'rowPadMark', 'Steam Controller', true);
+  setHomeRow('rowNetName', 'rowNetMark', 'Good Connection', true);
   if (preview === 'yayin' || preview === 'tasindi') {
     streamView.classList.add('active');
     streamStats.textContent = 'Gecikme 28 ms · 60 fps · kayıp 0.1% · 12.0 Mbps · yerel → yerel udp';
