@@ -329,6 +329,17 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+.qss-topics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(260px, 390px));
+  gap: 14px 20px;
+  align-content: start;
+}
+@media (max-width: 720px) {
+  .qss-topics-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .qss-topic-list {
   display: flex;
   flex-direction: column;
@@ -336,14 +347,14 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
   max-width: 440px;
 }
 .qss-topic-btn {
-  min-height: 62px;
-  padding: 10px 22px;
+  min-height: 58px;
+  padding: 10px 20px;
   border: 0;
   border-radius: 0;
   background: var(--qss-btn);
   color: #ffffff;
   font-family: inherit;
-  font-size: clamp(18px, 2vw, 23px);
+  font-size: clamp(18px, 2vw, 22px);
   display: flex;
   align-items: center;
   gap: 16px;
@@ -369,7 +380,7 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
 }
 .qss-opt-row {
   display: grid;
-  grid-template-columns: minmax(210px, 290px) minmax(260px, 420px) auto;
+  grid-template-columns: minmax(240px, 310px) minmax(260px, 390px) auto;
   align-items: center;
   gap: 16px;
 }
@@ -391,9 +402,9 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
   color: var(--qss-disabled);
 }
 .qss-selector {
-  height: 48px;
+  height: 44px;
   display: grid;
-  grid-template-columns: 50px 1fr 50px;
+  grid-template-columns: 46px 1fr 46px;
   align-items: center;
   background: var(--qss-btn);
   color: #ffffff;
@@ -415,7 +426,7 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
   cursor: default;
 }
 .qss-arrow-btn {
-  height: 48px;
+  height: 44px;
   border: 0;
   background: transparent;
   display: grid;
@@ -445,15 +456,15 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
   gap: 8px;
 }
 .qss-num-input {
-  width: 92px;
-  height: 42px;
+  width: 88px;
+  height: 38px;
   padding: 4px 8px;
-  border: 2px solid #ffffff;
-  background: var(--qss-input-bg);
+  border: 0;
+  background: #dadada;
   color: #000000;
   font-family: inherit;
   font-size: 18px;
-  font-weight: 500;
+  font-weight: 600;
   text-align: center;
   user-select: text;
 }

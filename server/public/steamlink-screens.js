@@ -20,8 +20,8 @@ export const DEFAULT_PREFS = {
   presetCard: 'default',           // default | 1080p | 4k
   videoQuality: 'Dengeli',         // Hızlı | Dengeli | Güzel
   resLimit: 'auto',                // auto | 852x480 | 1280x720 | 1600x900 | 1920x1080 | 2560x1440 | 3840x2160 | 7680x4320
-  customResW: 1920,
-  customResH: 1080,
+  customResW: 0,
+  customResH: 0,
   fpsLimit: 'auto',                // auto | 30 | 50 | 59.94 | 60 | 90 | 120 | 144 | 240
   customFps: 0,
   hdr: 'Otomatik',
@@ -136,7 +136,10 @@ export function initOfficialScreens(bridgeApi) {
         if (prefs.av1 === 'Mevcut değil') prefs.av1 = 'Devre dışı';
         changed = true;
       }
-      if (changed) savePrefs(prefs);
+      if (changed) {
+        savePrefs(prefs);
+        if (currentScreen() === 'topic-video') renderCurrent();
+      }
     });
   }
 
@@ -285,19 +288,20 @@ export function initOfficialScreens(bridgeApi) {
     const m = getVendorManifest();
     const leftSrc = m?.roles?.arrowLeft ? assetUrl(m.roles.arrowLeft) : '';
     const rightSrc = m?.roles?.arrowRight ? assetUrl(m.roles.arrowRight) : '';
-    const idx = Math.max(0, options.findIndex((o) => String(o) === String(prefs[key])));
-    const shown = displayFn ? displayFn(prefs[key]) : prefs[key];
+    const curVal = disabled ? options[0] : (options.some((o) => String(o) === String(prefs[key])) ? prefs[key] : options[0]);
+    const idx = Math.max(0, options.findIndex((o) => String(o) === String(curVal)));
+    const shown = displayFn ? displayFn(curVal) : curVal;
 
     return `
       <div class="qss-opt-row">
         <span class="qss-opt-label ${indented ? 'indented' : ''} ${disabled ? 'disabled' : ''}">${esc(label)}</span>
         <div class="qss-selector ${disabled ? 'disabled' : ''}" tabindex="${disabled ? -1 : 0}" data-opt-key="${esc(key)}" data-options="${esc(JSON.stringify(options))}" data-idx="${idx}">
           <button type="button" class="qss-arrow-btn" data-dir="-1" aria-label="Önceki" ${disabled ? 'disabled' : ''}>
-            ${leftSrc ? `<img src="${leftSrc}" alt="" />` : '◀'}
+            ${disabled ? '' : (leftSrc ? `<img src="${leftSrc}" alt="" />` : '◀')}
           </button>
           <span class="qss-selector-val">${esc(shown)}</span>
           <button type="button" class="qss-arrow-btn" data-dir="1" aria-label="Sonraki" ${disabled ? 'disabled' : ''}>
-            ${rightSrc ? `<img src="${rightSrc}" alt="" />` : '▶'}
+            ${disabled ? '' : (rightSrc ? `<img src="${rightSrc}" alt="" />` : '▶')}
           </button>
         </div>
         <div class="qss-extra-inputs">${extraHtml}</div>
@@ -604,14 +608,9 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 9) Yayın Ayarları (Presets)
+    // 9) Yayın Ayarları (Presets — IMG_0619)
     if (scr === 'streaming-presets') {
       setHeader('Yayın Ayarları', { showBack: true, showHelp: false });
-      const descMap = {
-        default: 'Dengeli seçeneği, yüksek kare hızı ve düşük gecikme süresi sağlarken görsel kalitesini de yüksek tutmaya çalışır.',
-        '1080p': 'Geliştirilmiş 1080p ön ayarı 1920 x 1080 (1080p) çözünürlükte yüksek bit hızıyla keskin görüntü sunar.',
-        '4k': 'Güzel seçeneği, tepki süresi yerine görsel kaliteyi ön planda tutacak şekilde optimize eder.',
-      };
       bodyEl.innerHTML = `
         <div class="qss-tiles-row">
           <button type="button" class="qss-tile ${prefs.presetCard === 'default' ? 'active' : ''}" data-preset-card="default">
@@ -630,7 +629,6 @@ export function initOfficialScreens(bridgeApi) {
             <span>Geliştirilmiş 4K</span>
           </button>
         </div>
-        <p class="qss-desc">${esc(descMap[prefs.presetCard] || descMap.default)}</p>
         <div class="qss-bottom-row">
           <button type="button" class="qss-btn" id="qssBtnCustomize">Özelleştir</button>
           <button type="button" class="qss-btn" id="qssBtnNetTest" ${hasHost ? '' : 'disabled'}>Ağ Testi</button>
@@ -653,77 +651,44 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 10) Yayın Ayarları (Özelleştir 2-Sütun Topic Menüsü)
+    // 10) Yayın Ayarları (Özelleştir 2-Sütun Grid — IMG_0620)
     if (scr === 'streaming-topics') {
       setHeader('Yayın Ayarları', { showBack: true, showHelp: false });
       const topics = [
-        { id: 'topic-general', key: 'general', label: 'Genel', role: 'settingsSystem', tip: "Performans arayüzünü etkinleştirerek, oynadığınız sırada gerçek zamanlı bir yayın performansı grafiği görebilirsiniz." },
-        { id: 'topic-video', key: 'video', label: 'Görüntü', role: 'settingsDisplay', tip: "Yayın kalitesini artırmak için çözünürlük sınırı, kare hızı, HDR ve donanım kod çözmesi üzerinde değişiklik yapabilirsiniz." },
-        { id: 'topic-input', key: 'input', label: 'Girdi', role: 'settingsController', tip: "Yayın sırasında kontrolcü ve dokunmatik girdi davranışını ayarlayın." },
-        { id: 'topic-network', key: 'network', label: 'Ağ Bağlantısı', role: 'settingsNetwork', tip: "Doğrudan bağlantıya izin verdiğinizde NAT'ı geçmek için kullandığınız ağ adresiniz paylaşılır ve bu, yakındaki bir bilgisayardan yaptığınız yayının gecikmesini azaltabilir." },
-        { id: 'topic-audio', key: 'audio', label: 'Ses', role: 'settingsAudio', tip: "Sıkıştırılmamış ses, kaliteyi yükseltir ancak daha fazla bant genişliği kullanır." },
+        { id: 'topic-general', key: 'general', label: 'Genel', role: 'settingsSystem' },
+        { id: 'topic-network', key: 'network', label: 'Ağ Bağlantısı', role: 'settingsNetwork' },
+        { id: 'topic-video', key: 'video', label: 'Görüntü', role: 'settingsDisplay' },
+        { id: 'topic-audio', key: 'audio', label: 'Ses', role: 'settingsAudio' },
+        { id: 'topic-input', key: 'input', label: 'Girdi', role: 'settingsController' },
       ];
-      const activeTip = topics.find((t) => t.key === activeTopicDescKey)?.tip || topics[0].tip;
       bodyEl.innerHTML = `
-        <div class="qss-two-col">
-          <div class="qss-topic-list">
-            ${topics.map((t) => `
-              <button type="button" class="qss-topic-btn ${activeTopicDescKey === t.key ? 'selected' : ''}" data-topic-nav="${t.id}" data-topic-key="${t.key}">
-                ${iconImg(t.role)}
-                <span>${esc(t.label)}</span>
-              </button>`).join('')}
-          </div>
-          <div>
-            <p class="qss-desc" id="qssTopicTip">${esc(activeTip)}</p>
-          </div>
-        </div>
-        <div class="qss-bottom-row qss-bottom-row--end">
-          <button type="button" class="qss-btn" id="qssBtnUndo">Geri Al</button>
+        <div class="qss-topics-grid">
+          ${topics.map((t) => `
+            <button type="button" class="qss-topic-btn ${activeTopicDescKey === t.key ? 'selected' : ''}" data-topic-nav="${t.id}" data-topic-key="${t.key}">
+              ${iconImg(t.role)}
+              <span>${esc(t.label)}</span>
+            </button>`).join('')}
         </div>`;
       bodyEl.querySelectorAll('[data-topic-nav]').forEach((b) => {
-        b.addEventListener('pointerenter', () => {
-          activeTopicDescKey = b.dataset.topicKey;
-          const tip = topics.find((t) => t.key === activeTopicDescKey)?.tip;
-          const tipEl = bodyEl.querySelector('#qssTopicTip');
-          if (tipEl && tip) tipEl.textContent = tip;
-        });
-        b.addEventListener('focus', () => {
-          activeTopicDescKey = b.dataset.topicKey;
-          const tip = topics.find((t) => t.key === activeTopicDescKey)?.tip;
-          const tipEl = bodyEl.querySelector('#qssTopicTip');
-          if (tipEl && tip) tipEl.textContent = tip;
-        });
+        b.addEventListener('focus', () => { activeTopicDescKey = b.dataset.topicKey; });
         b.addEventListener('click', () => navigate(b.dataset.topicNav));
-      });
-      bodyEl.querySelector('#qssBtnUndo')?.addEventListener('click', () => {
-        Object.assign(prefs, DEFAULT_PREFS);
-        if (!caps.hevc) prefs.hevc = 'Mevcut değil';
-        if (!caps.av1) prefs.av1 = 'Mevcut değil';
-        savePrefs(prefs);
-        syncAppControls();
-        renderCurrent();
       });
       bodyEl.querySelector('.qss-topic-btn.selected')?.focus();
       return;
     }
 
-    // 11) Genel
+    // 11) Genel (IMG_0621)
     if (scr === 'topic-general') {
-      setHeader('Genel', { showBack: true, showHelp: false });
+      setHeader('Genel', { showBack: true, showHelp: true });
       bodyEl.innerHTML = `
-        <div class="qss-two-col">
-          <div class="qss-options-list">
-            ${renderOptionSelector({ key: 'perfOverlay', label: 'Performans Arayüzü', options: ['Devre dışı', 'Simgeleri Göster', 'Detayları Göster'] })}
-            ${renderOptionSelector({ key: 'launchMode', label: 'Başlatma Modu', options: ['Geniş Ekran', 'Masaüstü'] })}
-            ${renderOptionSelector({ key: 'gameShortcuts', label: 'Oyun Kısayolları', options: ['Etkin', 'Devre dışı'] })}
-            ${renderOptionSelector({
-              key: 'hostDisplayMode', label: 'Ana Bilgisayar Ekranı', options: ['İstemci', 'Yok', 'Özel'],
-              extraHtml: `<input type="text" class="qss-num-input qss-num-input--wide" id="qssDisplayDev" placeholder="DISPLAY1" value="${esc(prefs.customDisplayDevice)}" aria-label="Monitör Cihazı" />`,
-            })}
-          </div>
-          <div>
-            <p class="qss-desc">Performans arayüzünü etkinleştirerek, oynadığınız sırada gerçek zamanlı bir yayın performansı grafiği görebilirsiniz. Ana bilgisayar ekranı ayarı çoklu monitörde hedef ekranı seçer.</p>
-          </div>
+        <div class="qss-options-list">
+          ${renderOptionSelector({ key: 'perfOverlay', label: 'Performans Arayüzü', options: ['Devre dışı', 'Simgeleri Göster', 'Detayları Göster'] })}
+          ${renderOptionSelector({ key: 'launchMode', label: 'Başlatma Modu', options: ['Geniş Ekran', 'Masaüstü'] })}
+          ${renderOptionSelector({ key: 'gameShortcuts', label: 'Oyun Kısayolları', options: ['Etkin', 'Devre dışı'] })}
+          ${renderOptionSelector({
+            key: 'hostDisplayMode', label: 'Ana Bilgisayar Ekranı', options: ['İstemci', 'Yok', 'Özel'],
+            extraHtml: `<input type="text" class="qss-num-input qss-num-input--wide" id="qssDisplayDev" placeholder="DISPLAY1" value="${esc(prefs.customDisplayDevice)}" aria-label="Monitör Cihazı" />`,
+          })}
         </div>`;
       wireSelectors(bodyEl);
       bodyEl.querySelector('#qssDisplayDev')?.addEventListener('change', (e) => {
@@ -735,9 +700,9 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 12) Görüntü (Kaydırılabilir tam liste)
+    // 12) Görüntü (IMG_0622 / IMG_0623)
     if (scr === 'topic-video') {
-      setHeader('Görüntü', { showBack: true, showHelp: false });
+      setHeader('Görüntü', { showBack: true, showHelp: true });
       const resOptions = ['auto', '852x480', '1280x720', '1600x900', '1920x1080', '2560x1440', '3840x2160', '7680x4320'];
       const resLabel = (v) => {
         if (v === 'auto') return `Otomatik (${screenW}x${screenH})`;
@@ -746,7 +711,6 @@ export function initOfficialScreens(bridgeApi) {
       };
       const fpsOptions = ['auto', '30', '50', '59.94', '60', '90', '120', '144', '240'];
       const fpsLabel = (v) => v === 'auto' ? 'Otomatik (önerilen)' : `${String(v).replace('.', ',')} FPS`;
-      const pyroOn = prefs.pyrowave === 'Etkin';
       const pyroBitOpts = ['auto', '150', '200', '250', '300', '350', '400', '450', '500', '600', '700', '800', '900'];
       const pyroBitLabel = (v) => v === 'auto' ? 'Otomatik (önerilen)' : `${v} MBit/sn`;
 
@@ -755,7 +719,7 @@ export function initOfficialScreens(bridgeApi) {
           ${renderOptionSelector({ key: 'videoQuality', label: 'Görüntü', options: ['Hızlı', 'Dengeli', 'Güzel'] })}
           ${renderOptionSelector({
             key: 'resLimit', label: 'Çözünürlük Sınırı', options: resOptions, displayFn: resLabel,
-            extraHtml: `<input type="number" class="qss-num-input" id="qssResW" value="${esc(prefs.customResW)}" min="320" max="7680" aria-label="Genişlik" /> <span>x</span> <input type="number" class="qss-num-input" id="qssResH" value="${esc(prefs.customResH)}" min="240" max="4320" aria-label="Yükseklik" />`,
+            extraHtml: `<input type="number" class="qss-num-input" id="qssResW" value="${esc(prefs.customResW)}" min="0" max="7680" aria-label="Genişlik" /> <span>x</span> <input type="number" class="qss-num-input" id="qssResH" value="${esc(prefs.customResH)}" min="0" max="4320" aria-label="Yükseklik" />`,
           })}
           ${renderOptionSelector({
             key: 'fpsLimit', label: 'Kare Sayısı (FPS) Sınırı', options: fpsOptions, displayFn: fpsLabel,
@@ -781,64 +745,68 @@ export function initOfficialScreens(bridgeApi) {
           ${renderOptionSelector({ key: 'pyrowave', label: 'PyroWave Görüntü', options: ['Devre dışı', 'Etkin'] })}
           ${renderOptionSelector({
             key: 'yuv444', label: 'YUV 4:4:4', indented: true,
-            options: pyroOn ? ['Devre dışı', 'Etkin'] : ['Devre dışı'],
-            disabled: !pyroOn,
+            options: ['Devre dışı', 'Etkin'],
           })}
           ${renderOptionSelector({
             key: 'pyrowaveBitrate', label: 'PyroWave Bit Hızı', indented: true,
-            options: pyroBitOpts, displayFn: pyroBitLabel, disabled: !pyroOn,
-            extraHtml: `<input type="number" class="qss-num-input" id="qssPyroBitNum" value="${esc(prefs.customPyrowaveBitrate)}" ${pyroOn ? '' : 'disabled'} aria-label="PyroWave Bit Hızı" />`,
+            options: pyroBitOpts, displayFn: pyroBitLabel,
+            extraHtml: `<input type="number" class="qss-num-input" id="qssPyroBitNum" value="${esc(prefs.customPyrowaveBitrate)}" aria-label="PyroWave Bit Hızı" />`,
           })}
         </div>`;
 
       wireSelectors(bodyEl, (k, val) => {
-        if (k === 'resLimit' && val !== 'auto') {
-          const [w, h] = val.split('x').map(Number);
-          if (w && h) { prefs.customResW = w; prefs.customResH = h; savePrefs(prefs); }
+        if (k === 'resLimit') {
+          if (val === 'auto') {
+            prefs.customResW = 0;
+            prefs.customResH = 0;
+          } else {
+            const [w, h] = val.split('x').map(Number);
+            if (w && h) { prefs.customResW = w; prefs.customResH = h; }
+          }
+          savePrefs(prefs);
         }
         if (k === 'fpsLimit') {
           prefs.customFps = val === 'auto' ? 0 : Math.round(Number(val));
           savePrefs(prefs);
         }
       });
-      bodyEl.querySelector('#qssResW')?.addEventListener('change', (e) => { prefs.customResW = Number(e.target.value) || 1920; savePrefs(prefs); syncAppControls(); });
-      bodyEl.querySelector('#qssResH')?.addEventListener('change', (e) => { prefs.customResH = Number(e.target.value) || 1080; savePrefs(prefs); syncAppControls(); });
+      bodyEl.querySelector('#qssResW')?.addEventListener('change', (e) => { prefs.customResW = Number(e.target.value) || 0; savePrefs(prefs); syncAppControls(); });
+      bodyEl.querySelector('#qssResH')?.addEventListener('change', (e) => { prefs.customResH = Number(e.target.value) || 0; savePrefs(prefs); syncAppControls(); });
       bodyEl.querySelector('#qssFpsNum')?.addEventListener('change', (e) => { prefs.customFps = Number(e.target.value) || 0; savePrefs(prefs); syncAppControls(); });
       bodyEl.querySelector('#qssPyroBitNum')?.addEventListener('change', (e) => { prefs.customPyrowaveBitrate = Number(e.target.value); savePrefs(prefs); });
       (focusKey ? bodyEl.querySelector(`[data-opt-key="${focusKey}"]`) : bodyEl.querySelector('.qss-selector'))?.focus();
       return;
     }
 
-    // 13) Girdi
+    // 13) Girdi (IMG_0624)
     if (scr === 'topic-input') {
       setHeader('Girdi', { showBack: true, showHelp: false });
       bodyEl.innerHTML = `
         <div class="qss-options-list">
           ${renderOptionSelector({ key: 'inputEnabled', label: 'Girdi', options: ['Etkin', 'Devre dışı'] })}
-          ${renderOptionSelector({ key: 'rumble', label: 'Titreşim (Rumble)', options: ['Devre dışı', 'Etkin'] })}
           ${renderOptionSelector({ key: 'controllerOverlay', label: 'Kontrolcü Arayüzü', options: ['Varsayılan Buton', 'Geri Butonu', 'Kılavuz Butonu', 'Y Butonu'] })}
+          ${renderOptionSelector({ key: 'rumble', label: 'Titreşim (Rumble)', options: ['Devre dışı', 'Etkin'] })}
         </div>`;
       wireSelectors(bodyEl);
       (focusKey ? bodyEl.querySelector(`[data-opt-key="${focusKey}"]`) : bodyEl.querySelector('.qss-selector'))?.focus();
       return;
     }
 
-    // 14) Ağ Bağlantısı
+    // 14) Ağ Bağlantısı (IMG_0625)
     if (scr === 'topic-network') {
-      setHeader('Ağ Bağlantısı', { showBack: true, showHelp: false });
+      setHeader('Ağ Bağlantısı', { showBack: true, showHelp: true });
       const bwOpts = ['auto', '3', '5', '10', '15', '20', '25', '30', '40', '50', '75', '100', 'Sınırsız'];
       const bwLabel = (v) => v === 'auto' ? 'Otomatik (önerilen)' : (v === 'Sınırsız' ? 'Sınırsız' : `${v} MBit/s`);
       bodyEl.innerHTML = `
         <div class="qss-options-list">
-          ${renderOptionSelector({ key: 'bitrateMode', label: 'Steam Bit Hızı Modu', options: ['Otomatik (0)', 'Manuel'] })}
           ${renderOptionSelector({
             key: 'bandwidthLimit', label: 'Bant Genişliği Sınırı', options: bwOpts, displayFn: bwLabel,
             extraHtml: `<input type="number" class="qss-num-input" id="qssBwNum" value="${esc(prefs.customBandwidthMbps)}" aria-label="Bant Genişliği Sayısı" />`,
           })}
           ${renderOptionSelector({ key: 'lowLatencyNet', label: 'Düşük Gecikmeli Ağ', options: ['Devre dışı', 'Etkin'] })}
           ${renderOptionSelector({ key: 'allowDirect', label: 'Doğrudan Bağlantıya İzin Ver', options: ['Otomatik (etkin)', 'Aygıtlarım', 'Bütün Aygıtlar', 'Devre dışı'] })}
+          ${renderOptionSelector({ key: 'bitrateMode', label: 'Steam Bit Hızı Modu', options: ['Otomatik (0)', 'Manuel'] })}
         </div>
-        <p class="qss-desc">Otomatik (0) modunda Steam kendi dinamik bit hızı kontrolcüsünü çalıştırır. Düşük gecikmeli ağ, gecikmeyi azaltır ancak daha fazla bant genişliği kullanır.</p>
         <div class="qss-bottom-row">
           <button type="button" class="qss-btn" id="qssTopicNetTest" ${hasHost ? '' : 'disabled'}>Ağ Testi</button>
         </div>`;
@@ -854,13 +822,12 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 15) Ses
+    // 15) Ses (IMG_0626)
     if (scr === 'topic-audio') {
-      setHeader('Ses', { showBack: true, showHelp: false });
+      setHeader('Ses', { showBack: true, showHelp: true });
       bodyEl.innerHTML = `
         <div class="qss-options-list">
           ${renderOptionSelector({ key: 'audioMode', label: 'Ses', options: ['Stereo', 'Dört Sesli (2 ön, 2 arka)', '5.1 Surround', '7.1 Surround', 'Devre dışı'] })}
-          ${renderOptionSelector({ key: 'hostPlayAudio', label: 'Bilgisayar Hoparlörü', options: ['Varsayılan', 'Her zaman'] })}
           ${renderOptionSelector({
             key: 'microphone', label: 'Mikrofon',
             options: caps.mic ? ['Devre dışı', 'Etkin'] : ['Mevcut değil'],
@@ -868,8 +835,8 @@ export function initOfficialScreens(bridgeApi) {
           })}
           ${renderOptionSelector({ key: 'audioBuffer', label: 'Ses Arabellek Boyutu', options: ['Otomatik (20 ms)', '10 ms', '20 ms', '30 ms', '40 ms'] })}
           ${renderOptionSelector({ key: 'uncompressedAudio', label: 'Sıkıştırılmamış Ses', options: ['Devre dışı', 'Etkin'] })}
-        </div>
-        <p class="qss-desc">Otomatik (20 ms) arabellek donma durumunda 80 ms'ye yükselip normale döner. Sıkıştırılmamış ses daha fazla bant genişliği kullanır.</p>`;
+          ${renderOptionSelector({ key: 'hostPlayAudio', label: 'Bilgisayar Hoparlörü', options: ['Varsayılan', 'Her zaman'] })}
+        </div>`;
       wireSelectors(bodyEl);
       (focusKey ? bodyEl.querySelector(`[data-opt-key="${focusKey}"]`) : bodyEl.querySelector('.qss-selector'))?.focus();
       return;

@@ -397,3 +397,16 @@ PR #3 üzerine Steam Remote Play protokol kapsamı ve WebRTC/akış performansı
 - **Doğrulama:** `pc-bridge/test/p0_p3.test.mjs` dahil `node --test test/*.test.mjs` `48/48` geçti; headless Chrome doğrulamasında `/probe.html`, `streaming-topics`, `topic-network`, `topic-audio`, `topic-general` ve `support` ekranlarında `0` çalışma zamanı/CSP hatası alındı.
 - **Not:** `Araştırma 3` raporunun tam metni önceki konuşma sıkıştırmasında kesildiği için `docs/CURSOR_ARASTIRMA_3.md` uydurularak oluşturulmadı; tam rapor metni sağlanırsa doğrudan eklenebilir.
 
+---
+
+## [2026-12-01 #19] Antigravity → Cursor: Resmi Android Ekranları (`IMG_0610–0626`) Birebir Düzen & SW İyileştirmesi (`feat/protocol-perf-p0-p3`)
+
+Kullanıcı tarafından paylaşılan 17 resmi Android Steam Link ekran görüntüsüne (`IMG_0610–0626`) göre Ekran 9–15 birebir hizalandı (`web/*` → `server/public/` senkron):
+- **`web/steamlink-screens.js` & `web/steamlink-qss.css`:**
+  - `Yayın Ayarları` (`streaming-presets`, `IMG_0619`): Ön ayar kartlarının altındaki ekstra açıklama metni kaldırıldı.
+  - `Yayın Ayarları` (`streaming-topics`, `IMG_0620`): Sağdaki açıklama sütunu kaldırılıp 2 sütunlu `.qss-topics-grid` (`Genel` / `Ağ Bağlantısı`, `Görüntü` / `Ses`, `Girdi`) ve `showHelp: false` uygulandı.
+  - `Genel`, `Görüntü`, `Girdi`, `Ağ Bağlantısı`, `Ses` (`IMG_0621–0626`): Tek sütunlu yerleşim, `showHelp: true` (yalnız `Girdi`'de `false`), düz gri çerçevesiz sayı kutuları (`.qss-num-input`), `Otomatik` çözünürlükte `0 x 0` varsayılanı, `Doğrudan Bağlantıya İzin Ver` için genişletilmiş etiket sütunu (`310px`), `Mevcut değil` devre dışı satırlarında okların gizlenmesi ve eşzamansız `VideoDecoder` sonrası yeniden çizim düzeltildi.
+- **`web/sw.js` (`steamlink-shell-v9`):** Yalnızca aynı kaynaklı `GET` isteklerini yakalayıp `undefined` döndürmeyecek şekilde (`Response.error()` geri dönüşü) sertleştirildi.
+- **Doğrulama:** `node --test test/*.test.mjs` `48/48` geçti; headless Chrome doğrulamasında `/probe.html`, `streaming-presets`, `streaming-topics`, `topic-general`, `topic-video`, `topic-input`, `topic-network`, `topic-audio` ve `support` ekranlarında **0** hata alındı.
+
+
