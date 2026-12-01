@@ -55,6 +55,17 @@ html[data-vendor-theme="1"] .bokeh {
   display: none;
 }
 
+html.sl-booting .app,
+html.sl-booting .bokeh {
+  opacity: 0;
+  visibility: hidden;
+}
+
+html:not(.sl-booting) .app {
+  opacity: 1;
+  transition: opacity 90ms ease-out;
+}
+
 .app {
   position: relative;
   z-index: 1;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="tr" class="sl-booting">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="./style.css?v=0.7.2" />
   <link rel="stylesheet" href="./home.css?v=0.7.2" />
   <link rel="stylesheet" href="./steamlink-qss.css?v=0.7.2" />
+  <link rel="preload" href="./vendor-steamlink/manifest.json" as="fetch" crossorigin="anonymous" />
+  <script>setTimeout(function(){document.documentElement.classList.remove('sl-booting');},600);</script>
 </head>
 <body>
   <div class="sl-bg" aria-hidden="true">

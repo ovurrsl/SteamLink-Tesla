@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "protobufjs": "^7.4.0",
-    "werift": "^0.22.0"
+    "werift": "^0.29.2"
   },
   "engines": {
     "node": ">=20.0.0"

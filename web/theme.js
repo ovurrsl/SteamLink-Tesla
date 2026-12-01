@@ -340,7 +340,7 @@ function wireInStreamUi(roles, root) {
 export async function applyVendorTheme(root = document) {
   let manifest;
   try {
-    const res = await fetch('./vendor-steamlink/manifest.json', { cache: 'no-store' });
+    const res = await fetch('./vendor-steamlink/manifest.json', { cache: 'default' });
     if (!res.ok) return false;
     manifest = await res.json();
   } catch {
@@ -350,7 +350,7 @@ export async function applyVendorTheme(root = document) {
   cachedManifest = manifest;
   const roles = manifest.roles || {};
 
-  await loadNotoFonts(manifest, root);
+  void loadNotoFonts(manifest, root);
   applyQssVariables(manifest, root);
 
   if (roles.background) {

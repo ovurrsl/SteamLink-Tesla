@@ -2030,7 +2030,10 @@ function syncAllVendorDynamic() {
   officialScreens?.refresh?.();
 }
 
-applyVendorTheme().then((ok) => { if (ok) syncAllVendorDynamic(); }).catch(() => {});
+applyVendorTheme()
+  .then((ok) => { if (ok) syncAllVendorDynamic(); })
+  .catch(() => {})
+  .finally(() => { document.documentElement.classList.remove('sl-booting'); });
 
 initUserKey();
 const urlParams = new URLSearchParams(location.search);
