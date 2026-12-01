@@ -1096,6 +1096,12 @@ async function startWebRtcSession(mode = 'stream') {
         else { try { await pc.addIceCandidate(msg.payload); } catch {} }
       } else if (msg.type === 'stream_moved') {
         showStreamMoved(msg.payload?.reason);
+      } else if (msg.type === 'stream_error' || msg.type === 'pin_error') {
+        cleanupConnection();
+        showConnectionFailureDialog(
+          'Bağlantı Kurulamadı',
+          msg.payload?.error || 'Bulut akış başlatılamadı.',
+        );
       } else if (msg.type === 'pin_code') {
         officialScreens?.showDialog({
           title: 'Eşleştiriliyor',

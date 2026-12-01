@@ -27,6 +27,7 @@ import {
   useTWCC,
   useTransportWideCC,
 } from 'werift';
+export { RTCIceCandidate, RTCSessionDescription };
 import { H264RtpPacketizer, OpusRtpPacketizer, RtpPacer, getOpusFrameSamples, splitAnnexBNals } from './rtp.mjs';
 import { installExtendedNackCache } from './rtp-nack.mjs';
 import { discoverLocalSteam } from './steam/discovery.mjs';

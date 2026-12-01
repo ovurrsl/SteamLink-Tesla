@@ -509,3 +509,13 @@ test('cloud session/start buffers early offer and ICE while bridge async init is
     await srv.close();
   }
 });
+
+test('bridge exports RTCIceCandidate & RTCSessionDescription and server/index.mjs avoids bare werift import', async () => {
+  const bridgeMod = await import('../bridge.mjs');
+  assert.equal(typeof bridgeMod.RTCIceCandidate, 'function');
+  assert.equal(typeof bridgeMod.RTCSessionDescription, 'function');
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const serverSrc = await fs.readFile(path.resolve(import.meta.dirname, '../../server/index.mjs'), 'utf8');
+  assert.equal(/import\(\s*['"]werift['"]\s*\)/.test(serverSrc), false, 'server/index.mjs must import werift types from bridge.mjs, not bare import("werift")');
+});

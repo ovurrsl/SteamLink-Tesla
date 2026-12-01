@@ -853,15 +853,13 @@ export function createServer(options = {}) {
                 RTCSessionDescCtor = custom.RTCSessionDescription || globalThis.RTCSessionDescription;
               } else {
                 const [
-                  { createBridgeSession },
+                  { createBridgeSession, RTCIceCandidate, RTCSessionDescription },
                   { CmRemotePlayClient },
                   { startSteamSession },
-                  { RTCIceCandidate, RTCSessionDescription },
                 ] = await Promise.all([
                   import('../pc-bridge/bridge.mjs'),
                   import('../pc-bridge/steam/cm-remoteplay.mjs'),
                   import('../pc-bridge/steam/session.mjs'),
-                  import('werift'),
                 ]);
                 RTCIceCandidateCtor = RTCIceCandidate;
                 RTCSessionDescCtor = RTCSessionDescription;
@@ -960,7 +958,8 @@ export function createServer(options = {}) {
                 await handleSignal(preReadySignals.shift());
               }
             } catch (err) {
-              const msg = { from: 'host', type: 'pin_error', payload: { error: err?.message || 'Bulut akış başlatılamadı' } };
+              console.error('[cloud-stream] error:', err?.stack || err?.message || err);
+              const msg = { from: 'host', type: 'stream_error', payload: { error: err?.message || 'Bulut akış başlatılamadı' } };
               pushRoomSignal(room.queue, msg, maxRoomQueue);
               for (const r of room.client) sendSse(r, 'signal', msg);
             }
