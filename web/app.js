@@ -632,6 +632,7 @@ function attachChannelHandlers(ch) {
     if (!isAudioEnabledPref()) {
       sendControl({ type: 'audio_mute', muted: true });
     }
+    sendControl({ type: 'gamepad_profile', slot: 0, controllerKind: activePadKind || 'dualsense' });
     startInputLoop();
     startStatsLoop();
   };

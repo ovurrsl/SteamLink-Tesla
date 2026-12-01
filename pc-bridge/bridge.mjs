@@ -135,6 +135,9 @@ export function dispatchInputMessage(msg, steamSession) {
   if (!msg || typeof msg !== 'object') return false;
 
   const type = msg.type;
+  if (type === 'gamepad_profile') {
+    return steamSession.setControllerProfile?.(msg.controllerKind || msg.kind || 'dualsense', msg.slot ?? 0) ?? false;
+  }
   if (type === 'gamepad' || msg.t === 'gp') {
     return steamSession.sendGamepadState({
       slot: msg.slot ?? msg.i ?? 0,
@@ -503,6 +506,7 @@ export function createBridgeSession(options = {}) {
         enableHevc: expVideoCodec === 'hevc',
         enableAv1: expVideoCodec === 'av1',
         enableMicrophone: micEnabled,
+        controllerKind: options.controllerKind || 'dualsense',
         supportedVideoCodecs,
         gameId: gameId || undefined,
         streamDesktop: !gameId,

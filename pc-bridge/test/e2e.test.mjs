@@ -662,6 +662,7 @@ test('E2E loopback: discovery -> PIN pairing -> H.264/Opus RTP -> Gamepad DataCh
     inputDc.send(
       JSON.stringify({
         type: 'gamepad',
+        kind: 'xbox-360',
         buttons: [1, 0, 0, 0, 0, 0, 0, 0.75], // A pressed, RT = 0.75
         axes: [0.5, -0.5, 0, 0],
         ts: Date.now(),

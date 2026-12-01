@@ -917,10 +917,12 @@ export class SteamSession extends EventEmitter {
     this._hidDeviceId = 1;
     this._hidDeviceOpen = false;
     this._hidReportStarted = false;
-    this._controllerKind = 'xbox-360';
-    this._controllerProfile = profileForKind('xbox-360');
-    this._hidReportLen = 56;
-    this._lastGamepadBuf = packGamepadHidReport({});
+    const initialProfile = profileForKind(options.controllerKind || 'dualsense') || profileForKind('dualsense');
+    this._controllerKind = initialProfile.kind;
+    this._controllerProfile = initialProfile;
+    this._hidReportLen = initialProfile.reportLength || 56;
+    const initialSony = isDualSenseKind(initialProfile.kind) || initialProfile.kind === 'ds4';
+    this._lastGamepadBuf = initialSony ? packConsoleHidReport(initialProfile.kind, {}, 0) : packGamepadHidReport({});
     this._hidDevices = new Map(); // slot -> { deviceId, open, started, kind, profile, reportLen, lastBuf }
     this._announcedSlots = new Set();
 

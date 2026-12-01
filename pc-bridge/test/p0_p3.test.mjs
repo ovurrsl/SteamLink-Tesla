@@ -409,3 +409,46 @@ test('P1-6 & P2-1: WebRTC RED/RTX codec negotiation & /api/probe POST/GET round-
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Real-world: SteamSession defaults to DualSense (054C:0CE6) and handles reliable gap NACK', async () => {
+  const { SteamSession, parseSessionPacket, serializeSessionPacket } = await import('../steam/session.mjs');
+  const { dispatchInputMessage } = await import('../bridge.mjs');
+
+  const session = new SteamSession({
+    host: '127.0.0.1',
+    port: 27031,
+    sessionKey: Buffer.alloc(32, 0x11),
+    steamId: '76561198000000001',
+  });
+  assert.equal(session._controllerKind, 'dualsense');
+  assert.equal(session._controllerProfile.vendorId, 0x054c);
+  assert.equal(session._controllerProfile.productId, 0x0ce6);
+
+  let switchedKind = null;
+  const fakeSession = {
+    sendGamepadState() { return true; },
+    setControllerProfile(kind) {
+      switchedKind = kind;
+      return true;
+    },
+  };
+  assert.equal(dispatchInputMessage({ type: 'gamepad_profile', slot: 0, controllerKind: 'dualsense-edge' }, fakeSession), true);
+  assert.equal(switchedKind, 'dualsense-edge');
+
+  const sentPkts = [];
+  session.hostConnectionId = 2;
+  session.connectionId = 1;
+  session._sendRaw = (buf) => sentPkts.push(parseSessionPacket(buf));
+
+  // Deliver packetId=0 (reliable), skip packetId=1, deliver packetId=2 -> should emit PacketType.NACK for packetId=1
+  const p0 = serializeSessionPacket({ type: 5, channelId: 1, packetId: 0, fragmentId: 0 }, Buffer.from([12])); // KeepAlive
+  const p2 = serializeSessionPacket({ type: 5, channelId: 1, packetId: 2, fragmentId: 0 }, Buffer.from([12]));
+  session._handleReliablePacket(parseSessionPacket(p0).header, parseSessionPacket(p0).body);
+  session._handleReliablePacket(parseSessionPacket(p2).header, parseSessionPacket(p2).body);
+
+  const nack = sentPkts.find((p) => p?.header?.type === 8);
+  assert.ok(nack, 'Expected PacketType.NACK (8) on reliable gap');
+  assert.equal(nack.header.packetId, 1);
+  assert.equal(nack.body.readUInt16LE(4), 0); // contiguous = 0
+  assert.equal(nack.body[6] & 0b11, 0b10); // bit 0 (pid 1) missing, bit 1 (pid 2) received
+});
