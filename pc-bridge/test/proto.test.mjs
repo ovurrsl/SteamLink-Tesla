@@ -47,11 +47,13 @@ import {
   CRemoteHIDMsg,
   CHIDMessageToRemote,
   CHIDMessageFromRemote,
+  CCMRemoteClient_ServerMessage,
   encodeMessage,
   decodeMessage,
   encodeBroadcastPacket,
   decodeBroadcastPacket,
 } from '../steam/proto.mjs';
+import { CmRemotePlayClient } from '../steam/cm-remoteplay.mjs';
 
 test('Discovery broadcast packet encode/decode round-trip and framing guards', () => {
   assert.deepEqual(
@@ -449,4 +451,39 @@ test('Input messages (Gamepad, Keyboard, Mouse, RemoteHID) encode/decode round-t
   );
   assert.equal(hidWrap.active_input, true);
   assert.ok(hidWrap.data.length > 0);
+});
+
+test('CCMRemoteClient_ServerMessage reply_packet decodes repeated broadcast and raw auth payloads', () => {
+  const client = new CmRemotePlayClient();
+  const seen = [];
+  client.on('remotePacket', (ev) => seen.push(ev));
+
+  const broadcastResp = encodeBroadcastPacket(
+    {
+      client_id: 555666777n,
+      msg_type: ERemoteClientBroadcastMsg.k_ERemoteDeviceAuthorizationResponse,
+    },
+    { result: 0, steamid: 76561198000001111n },
+    CMsgRemoteDeviceAuthorizationResponse,
+  );
+  const rawResp = encodeMessage(CMsgRemoteDeviceAuthorizationResponse, {
+    result: 0,
+    steamid: 76561198000002222n,
+  });
+
+  const frame = encodeMessage(CCMRemoteClient_ServerMessage, {
+    result: 1,
+    remote_packet: {
+      payload: [broadcastResp, rawResp],
+    },
+  });
+  client._handleServerFrame(frame);
+
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].srcClientId, '555666777');
+  assert.equal(seen[0].msgType, ERemoteClientBroadcastMsg.k_ERemoteDeviceAuthorizationResponse);
+  assert.equal(seen[1].srcClientId, null);
+  assert.equal(seen[1].msgType, ERemoteClientBroadcastMsg.k_ERemoteDeviceAuthorizationResponse);
+  const dec1 = decodeMessage(CMsgRemoteDeviceAuthorizationResponse, seen[1].body);
+  assert.equal(dec1.steamid, '76561198000002222');
 });

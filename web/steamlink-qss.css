@@ -54,12 +54,12 @@ body:has(.sl-screen-host:not([hidden])) .app {
   object-fit: contain;
 }
 
-/* PanelHeader + Separator (apk_shell.qss: 115px height, 64px round buttons, 50px title) */
+/* PanelHeader + Separator (shell.qss: 115px height, 64px round buttons, 50px title, 15px separator margins) */
 .qss-header {
   display: grid;
   grid-template-columns: clamp(48px, 5vw, 64px) 1fr clamp(48px, 5vw, 64px);
   align-items: center;
-  min-height: clamp(54px, 9.5vh, 84px);
+  min-height: clamp(64px, 9.5vh, 115px);
   flex-shrink: 0;
 }
 .qss-header.no-header {
@@ -106,7 +106,7 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
   height: 2px;
   min-height: 2px;
   background: var(--qss-sep);
-  margin: clamp(10px, 1.8vh, 16px) 0 clamp(12px, 2.2vh, 20px);
+  margin: clamp(10px, 1.8vh, 15px) 0 clamp(12px, 2vh, 15px);
   flex-shrink: 0;
 }
 .qss-header.no-header + .qss-sep {
@@ -549,6 +549,33 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
   padding: 0 14px;
   background: var(--qss-btn);
 }
+.qss-slider-wrap input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 10px;
+  background: #163f56;
+  outline: none;
+  cursor: pointer;
+}
+.qss-slider-wrap input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 26px;
+  background: #dadbdb;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+.qss-slider-wrap input[type="range"]::-moz-range-thumb {
+  width: 22px;
+  height: 26px;
+  background: #dadbdb;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
 .qss-slider-val {
   min-width: 56px;
   text-align: right;
@@ -737,6 +764,12 @@ dialog.qss-dialog {
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.82);
   overflow: hidden;
   font-family: var(--sl-font, "Noto Sans", sans-serif);
+}
+html[data-vendor-theme="1"] dialog.qss-dialog {
+  border-width: 8px;
+  border-style: solid;
+  border-image: url('./vendor-steamlink/resources/UI/dialog_background.svg') 8 fill stretch;
+  background: transparent;
 }
 dialog.qss-dialog.large {
   width: min(920px, 94vw);
