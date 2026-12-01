@@ -483,19 +483,21 @@ test('Steam OpenID login + steamId auto-lists matching home PC without claim cod
     });
     assert.equal(hbRes.status, 200);
 
-    // 3. /api/auth/steam/callback verifies OpenID and redirects with steam_token
+    // 3. /api/auth/steam/callback verifies OpenID, sets HttpOnly cookie, and redirects to clean '/'
     const cbRes = await fetch(
       `${baseUrl}/api/auth/steam/callback?openid.mode=id_res&openid.claimed_id=${encodeURIComponent(`https://steamcommunity.com/openid/id/${steamId}`)}`,
       { redirect: 'manual' },
     );
     assert.equal(cbRes.status, 302);
-    const loc = new URL(cbRes.headers.get('location'), baseUrl);
-    const token = loc.searchParams.get('steam_token');
-    assert.ok(token && token.length === 64);
+    assert.equal(cbRes.headers.get('location'), '/');
+    const cookieHdr = cbRes.headers.get('set-cookie') || '';
+    const m = /sl_session=([a-f0-9]{64})/i.exec(cookieHdr);
+    assert.ok(m && m[1].length === 64, 'Expected HttpOnly sl_session cookie');
+    const token = m[1];
 
-    // 4. /api/hosts automatically returns Z890 for the Steam-authenticated account
+    // 4. /api/hosts automatically returns Z890 for the Steam-authenticated account via cookie
     const hostsRes = await fetch(`${baseUrl}/api/hosts`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Cookie: `sl_session=${token}` },
     });
     assert.equal(hostsRes.status, 200);
     const hostsJson = await hostsRes.json();

@@ -5,6 +5,7 @@
 import dgram from 'node:dgram';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { GnsSdrTransport, fetchSdrConfig } from './cm-remoteplay.mjs';
 import {
   CAuthenticationRequestMsg,
   CAuthenticationResponseMsg,
@@ -587,6 +588,8 @@ export function requestStream(options) {
     host,
     secretKey,
     clientId = generateClientId(),
+    steamId = host?.steamId ?? null,
+    cmClient = null,
     connectPin,
     width = 1920,
     height = 1080,
@@ -635,7 +638,9 @@ export function requestStream(options) {
         enable_audio_streaming: true,
         enable_input_streaming: true,
         client_id: String(host.client_id ?? clientId),
-        supported_transport: [EStreamTransport.k_EStreamTransportUDP],
+        supported_transport: cmClient
+          ? [EStreamTransport.k_EStreamTransportUDP, EStreamTransport.k_EStreamTransportSDR]
+          : [EStreamTransport.k_EStreamTransportUDP],
         restricted: false,
         form_factor: EStreamDeviceFormFactor.k_EStreamDeviceFormFactorComputer,
         gamepad_count: gamepadCount,
@@ -650,7 +655,7 @@ export function requestStream(options) {
   };
 
   return new Promise((resolve, reject) => {
-    const sock = dgram.createSocket('udp4');
+    const sock = cmClient ? null : dgram.createSocket('udp4');
     let settled = false;
     let retryTimer = null;
     let timeoutTimer = null;
@@ -658,10 +663,10 @@ export function requestStream(options) {
     const cleanup = () => {
       if (retryTimer) clearInterval(retryTimer);
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      try {
-        sock.close();
-      } catch {
-        // Ignore
+      if (cmClient) {
+        cmClient.off('remotePacket', onCmPacket);
+      } else {
+        try { sock.close(); } catch {}
       }
     };
 
@@ -670,6 +675,21 @@ export function requestStream(options) {
       settled = true;
       if (retryTimer) clearInterval(retryTimer);
       if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (cmClient) {
+        cmClient.off('remotePacket', onCmPacket);
+        if (sendCancel && steamId) {
+          try {
+            cmClient.sendBroadcastPacket(
+              steamId,
+              { client_id: String(clientId), msg_type: ERemoteClientBroadcastMsg.k_ERemoteDeviceStreamingCancelRequest },
+              { request_id: requestId },
+              CMsgRemoteDeviceStreamingCancelRequest,
+            );
+          } catch {}
+        }
+        reject(err);
+        return;
+      }
       const closeSock = () => {
         try {
           sock.close();
@@ -703,16 +723,9 @@ export function requestStream(options) {
       reject(err);
     };
 
-    sock.on('error', (err) => fail(err, false));
-
-    sock.on('message', (raw, rinfo) => {
-      if (settled) return;
-      let pkt;
-      try {
-        pkt = decodeBroadcastPacket(raw);
-      } catch {
-        return;
-      }
+    const handlePacket = (pkt, remoteAddr = targetHost) => {
+      if (settled || !pkt?.header) return;
+      const rinfo = { address: remoteAddr };
       if (!pkt) return;
 
       if (pkt.msgType === ERemoteClientBroadcastMsg.k_ERemoteDeviceProofRequest) {
@@ -812,13 +825,42 @@ export function requestStream(options) {
         cert: resp.cert ?? '',
         relayServer: resp.relay_server ?? '',
       });
-    });
+    };
 
-    sock.bind(0, () => {
+    const sendRawBroadcast = (buf) => {
+      if (cmClient) {
+        cmClient.sendBroadcastPacket(
+          steamId,
+          { client_id: String(clientId), msg_type: ERemoteClientBroadcastMsg.k_ERemoteDeviceStreamingRequest },
+        );
+      }
+    };
+    void sendRawBroadcast;
+
+    const onCmPacket = ({ raw }) => {
+      try {
+        const pkt = decodeBroadcastPacket(raw);
+        handlePacket(pkt, 'cloud');
+      } catch {}
+    };
+
+    if (cmClient) {
+      if (!steamId) {
+        fail(new Error('requestStream over cmClient requires steamId'), false);
+        return;
+      }
+      cmClient.on('remotePacket', onCmPacket);
       const sendReq = () => {
         if (settled) return;
         try {
-          sock.send(buildRequestPacket(), targetPort, targetHost);
+          const pkt = buildRequestPacket();
+          cmClient._sendEnvelope({
+            remote_packet: {
+              session_id: cmClient.sessionId,
+              steamid: String(steamId),
+              payload: pkt,
+            },
+          });
         } catch (err) {
           fail(err, false);
         }
@@ -826,7 +868,28 @@ export function requestStream(options) {
       sendReq();
       retryTimer = setInterval(sendReq, retryIntervalMs);
       if (typeof retryTimer.unref === 'function') retryTimer.unref();
-    });
+    } else {
+      sock.on('error', (err) => fail(err, false));
+      sock.on('message', (raw, rinfo) => {
+        if (settled) return;
+        try {
+          handlePacket(decodeBroadcastPacket(raw), rinfo.address);
+        } catch {}
+      });
+      sock.bind(0, () => {
+        const sendReq = () => {
+          if (settled) return;
+          try {
+            sock.send(buildRequestPacket(), targetPort, targetHost);
+          } catch (err) {
+            fail(err, false);
+          }
+        };
+        sendReq();
+        retryTimer = setInterval(sendReq, retryIntervalMs);
+        if (typeof retryTimer.unref === 'function') retryTimer.unref();
+      });
+    }
 
     timeoutTimer = setTimeout(() => {
       const err = new Error(`Steam streaming request timed out after ${timeoutMs}ms`);
@@ -871,7 +934,8 @@ export class SteamSession extends EventEmitter {
         EStreamVideoCodec.k_EStreamVideoCodecH264,
       ];
 
-    if (!this.port) throw new Error('SteamSession requires port');
+    this.transport = options.transport ?? null;
+    if (!this.port && !this.transport) throw new Error('SteamSession requires port or transport');
 
     this.sock = null;
     this.connectionId = (crypto.randomBytes(1)[0] % 254) + 1;
@@ -984,17 +1048,7 @@ export class SteamSession extends EventEmitter {
       this.once('connected', onConnected);
       this.once('error', onError);
 
-      this.sock = dgram.createSocket('udp4');
-      this.sock.on('error', (err) => {
-        this.emit('error', err);
-      });
-      this.sock.on('message', (raw) => {
-        this._handleIncomingDatagram(raw);
-      });
-
-      this.sock.bind(0, () => {
-        try { this.sock.setRecvBufferSize(4 * 1024 * 1024); } catch {}
-        try { this.sock.setSendBufferSize(1024 * 1024); } catch {}
+      const startTimers = () => {
         this._sendConnect();
         this._connectTimer = setInterval(() => {
           if (this.state === 'connecting') {
@@ -1008,6 +1062,31 @@ export class SteamSession extends EventEmitter {
 
         this._retransmitTimer = setInterval(() => this._retransmitTick(), 50);
         if (typeof this._retransmitTimer.unref === 'function') this._retransmitTimer.unref();
+      };
+
+      if (this.transport) {
+        this.transport.on('error', (err) => this.emit('error', err));
+        this.transport.on('message', (raw) => this._handleIncomingDatagram(raw));
+        this.transport.on('close', () => {
+          if (this.state !== 'closed') this.close('transport_closed');
+        });
+        this.transport.start?.();
+        startTimers();
+        return;
+      }
+
+      this.sock = dgram.createSocket('udp4');
+      this.sock.on('error', (err) => {
+        this.emit('error', err);
+      });
+      this.sock.on('message', (raw) => {
+        this._handleIncomingDatagram(raw);
+      });
+
+      this.sock.bind(0, () => {
+        try { this.sock.setRecvBufferSize(4 * 1024 * 1024); } catch {}
+        try { this.sock.setSendBufferSize(1024 * 1024); } catch {}
+        startTimers();
       });
     });
   }
@@ -1504,7 +1583,23 @@ export class SteamSession extends EventEmitter {
     this._statsTimer = null;
     this.outgoingReliable.clear();
 
-    if (sock) {
+    if (this.transport) {
+      if (hostConnId) {
+        try {
+          const pkt = serializeSessionPacket({
+            hasCrc: this.crcRequired,
+            type: PacketType.Disconnect,
+            srcConnectionId: this.connectionId,
+            dstConnectionId: hostConnId,
+            channelId: EStreamChannel.k_EStreamChannelDiscovery,
+            fragmentId: 0,
+            packetId: 0,
+          });
+          this.transport.send(pkt);
+        } catch {}
+      }
+      try { this.transport.close?.(); } catch {}
+    } else if (sock) {
       const closeSock = () => {
         try {
           sock.close();
@@ -1555,7 +1650,14 @@ export class SteamSession extends EventEmitter {
   }
 
   _sendRaw(buf) {
-    if (!this.sock || this.state === 'closed') return;
+    if (this.state === 'closed') return;
+    if (this.transport) {
+      try {
+        this.transport.send(buf);
+      } catch {}
+      return;
+    }
+    if (!this.sock) return;
     try {
       this.sock.send(buf, this.port, this.host);
     } catch {
@@ -2710,6 +2812,7 @@ export async function startSteamSession(options) {
     secretKey,
     clientId,
     steamId,
+    cmClient = null,
     connectPin,
     width,
     height,
@@ -2726,6 +2829,8 @@ export async function startSteamSession(options) {
     host,
     secretKey,
     clientId,
+    steamId,
+    cmClient,
     connectPin,
     width,
     height,
@@ -2737,11 +2842,25 @@ export async function startSteamSession(options) {
     onSecretUpdated,
   });
 
+  let transport = sessionOpts.transport ?? null;
+  if (!transport && connInfo.transport === EStreamTransport.k_EStreamTransportSDR && cmClient) {
+    const sdrConfigJson = await fetchSdrConfig();
+    transport = new GnsSdrTransport({
+      certBase64: connInfo.cert || '',
+      sdrConfigJson,
+      cmClient,
+      steamId: steamId || host?.steamId,
+      clientId,
+      streamSessionKey: connInfo.sessionKey,
+    });
+  }
+
   const session = new SteamSession({
     host: connInfo.hostAddress,
     port: connInfo.streamPort,
     sessionKey: connInfo.sessionKey,
     steamId,
+    transport,
     width,
     height,
     framerate,

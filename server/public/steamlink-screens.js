@@ -853,11 +853,44 @@ export function initOfficialScreens(bridgeApi) {
             3. Devam etmek için çıkan PIN'i girin
           </div>
           <div class="qss-bottom-row qss-bottom-row--center">
+            <button type="button" class="qss-btn primary" id="qssPairCloudStart">Bulut Steam PIN Al</button>
             ${hasHost ? '<button type="button" class="qss-btn" id="qssPairStartReal">PC ile PIN Eşleştir</button>' : ''}
             <button type="button" class="qss-btn" id="qssPairManual">PIN / Kod Gir</button>
             <button type="button" class="qss-btn" id="qssPairCancel">İptal</button>
           </div>
         </div>`;
+      bodyEl.querySelector('#qssPairCloudStart')?.addEventListener('click', async () => {
+        const pinEl = bodyEl.querySelector('#qssPairPinVal');
+        const descEl = bodyEl.querySelector('.qss-desc');
+        if (descEl) descEl.textContent = 'Steam bulut PIN alınıyor...';
+        try {
+          const r = await fetch('/api/cloud/pair/start', { method: 'POST', credentials: 'same-origin' });
+          const d = await r.json();
+          if (!r.ok || !d.ok) {
+            if (descEl) descEl.textContent = d.error || 'Önce Steam ile giriş yapın.';
+            return;
+          }
+          if (pinEl) pinEl.textContent = d.pin;
+          if (descEl) descEl.textContent = 'PC Steam > Remote Play > Steam Link Eşleştir ekranına bu PIN’i girin:';
+          const poll = setInterval(async () => {
+            if (current !== 'pairing') { clearInterval(poll); return; }
+            try {
+              const sr = await fetch(`/api/cloud/pair/status?id=${encodeURIComponent(d.pairingId)}`, { credentials: 'same-origin' });
+              const sd = await sr.json();
+              if (sd.state === 'paired') {
+                clearInterval(poll);
+                await bridgeApi?.refreshHosts?.();
+                navigate('home');
+              } else if (sd.state === 'error') {
+                clearInterval(poll);
+                if (descEl) descEl.textContent = sd.error || 'Eşleştirme başarısız oldu.';
+              }
+            } catch {}
+          }, 1500);
+        } catch {
+          if (descEl) descEl.textContent = 'Steam bulut sunucusuna bağlanılamadı.';
+        }
+      });
       bodyEl.querySelector('#qssPairStartReal')?.addEventListener('click', () => bridgeApi?.startPinPairing?.());
       bodyEl.querySelector('#qssPairManual')?.addEventListener('click', () => navigate('other-computer'));
       bodyEl.querySelector('#qssPairCancel')?.addEventListener('click', goBack);

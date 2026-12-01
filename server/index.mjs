@@ -22,6 +22,7 @@ import {
   createAccountBook,
   hashBridgeToken,
   readBearer,
+  readCookie,
 } from './accounts.mjs';
 import { ensureVendorAssets } from './steamlink-vendor.mjs';
 
@@ -222,7 +223,10 @@ export function createServer(options = {}) {
   const hostStreams = new Map(); // `${userKey}:${hostId}` -> Set<ServerResponse>
   const roomStreams = new Map(); // roomId -> { host: Set<res>, client: Set<res>, queue: [], createdAt, lastActivity, userKey }
   const activeStreams = new Map(); // composite host key -> { roomId, deviceKey, generation, clientTs }
-  const accounts = options.accounts || createAccountBook();
+  const accounts = options.accounts || createAccountBook({
+    storePath: options.storePath || process.env.STORE_PATH || null,
+  });
+  const pendingCloudPairs = new Map(); // pairingId -> { accountId, state, pin, cmClient, host, error, createdAt }
   const authHits = new Map();
 
   function clientIp(req) {
@@ -242,8 +246,13 @@ export function createServer(options = {}) {
   let requestUrl = null;
   function accountFrom(req) {
     const queryToken = requestUrl?.searchParams?.get('access') || '';
-    const token = readBearer(req) || (BRIDGE_TOKEN_RE.test(queryToken) ? queryToken : null);
+    const token = readBearer(req) || readCookie(req, 'sl_session') || (BRIDGE_TOKEN_RE.test(queryToken) ? queryToken : null);
     return accounts.accountForToken(token);
+  }
+
+  function isSecureReq(req) {
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    return proto === 'https';
   }
 
   function bridgeKey(token, hostId) {
@@ -416,14 +425,99 @@ export function createServer(options = {}) {
           res.writeHead(302, { Location: '/?steam_error=account' });
           return res.end();
         }
+        const sec = isSecureReq(req) ? '; Secure' : '';
         res.writeHead(302, {
-          Location: `/?steam_token=${encodeURIComponent(login.token)}&steam_user=${encodeURIComponent(login.username)}`,
+          'Set-Cookie': `sl_session=${encodeURIComponent(login.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${sec}`,
+          Location: '/',
         });
         return res.end();
       } catch {
         res.writeHead(302, { Location: '/?steam_error=network' });
         return res.end();
       }
+    }
+
+    if (p === '/api/auth/me' && req.method === 'GET') {
+      const account = accountFrom(req);
+      if (!account) return sendJson(res, 200, { ok: false, user: null });
+      return sendJson(res, 200, { ok: true, user: account });
+    }
+
+    if (p === '/api/auth/logout' && req.method === 'POST') {
+      const token = readBearer(req) || readCookie(req, 'sl_session');
+      if (token) accounts.logoutToken(token);
+      const sec = isSecureReq(req) ? '; Secure' : '';
+      res.writeHead(200, {
+        'Set-Cookie': `sl_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${sec}`,
+        'Content-Type': 'application/json; charset=utf-8',
+      });
+      return res.end(JSON.stringify({ ok: true }));
+    }
+
+    if (p === '/api/cloud/pair/start' && req.method === 'POST') {
+      const account = accountFrom(req);
+      if (!account) return sendJson(res, 401, { ok: false, error: 'Önce Steam ile giriş yapın' });
+      try {
+        const [{ CmRemotePlayClient }, { generateClientId }] = await Promise.all([
+          import('../pc-bridge/steam/cm-remoteplay.mjs'),
+          import('../pc-bridge/steam/discovery.mjs'),
+        ]);
+        const cmClient = new CmRemotePlayClient();
+        await cmClient.connect();
+        const { pin } = await cmClient.startPairing();
+        const deviceId = generateClientId();
+        const pairingId = crypto.randomBytes(12).toString('hex');
+        const entry = {
+          accountId: account.id,
+          state: 'waiting',
+          pin,
+          cmClient,
+          host: null,
+          error: null,
+          createdAt: Date.now(),
+        };
+        pendingCloudPairs.set(pairingId, entry);
+        cmClient.publishAndAwaitPairing({ deviceId, pin, deviceName: 'SteamLink-Tesla' })
+          .then((paired) => {
+            const hostId = `cloud-${paired.hostClientId || paired.deviceId}`;
+            const saved = accounts.addPairedHost(account.id, {
+              hostId,
+              name: account.username ? `${account.username} PC` : 'Ev PC (Steam)',
+              steamId: paired.steamId,
+              hostClientId: paired.hostClientId,
+              deviceId: paired.deviceId,
+              secretKeyHex: paired.secretKeyHex,
+            });
+            entry.state = 'paired';
+            entry.host = saved;
+            cmClient.close();
+          })
+          .catch((err) => {
+            entry.state = 'error';
+            entry.error = err?.message || 'Eşleştirme başarısız';
+            cmClient.close();
+          });
+        return sendJson(res, 200, { ok: true, pairingId, pin });
+      } catch (err) {
+        return sendJson(res, 502, { ok: false, error: err?.message || 'Steam bulut eşleştirme başlatılamadı' });
+      }
+    }
+
+    if (p === '/api/cloud/pair/status' && req.method === 'GET') {
+      const account = accountFrom(req);
+      if (!account) return sendJson(res, 401, { ok: false, error: 'Giriş gerekli' });
+      const pairingId = url.searchParams.get('id') || '';
+      const entry = pendingCloudPairs.get(pairingId);
+      if (!entry || entry.accountId !== account.id) {
+        return sendJson(res, 404, { ok: false, error: 'Eşleştirme oturumu bulunamadı' });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        state: entry.state,
+        pin: entry.pin,
+        host: entry.host,
+        error: entry.error,
+      });
     }
 
     if (p === '/api/account/register' && req.method === 'POST') {
@@ -542,6 +636,11 @@ export function createServer(options = {}) {
           });
         }
       }
+      if (account) {
+        for (const ch of accounts.getPairedHosts(account.id)) {
+          if (!list.some((x) => x.hostId === ch.hostId)) list.push(ch);
+        }
+      }
       return sendJson(res, 200, { ok: true, hosts: list });
     }
 
@@ -608,12 +707,18 @@ export function createServer(options = {}) {
         }
         let compositeKey = userKey ? `${userKey}:${hostId}` : null;
         let ownedHost = null;
+        let cloudHostSecret = null;
         if (account) {
           ownedHost = [...hosts.values()].find((h) =>
             h.hostId === hostId && (h.ownerAccountId === account.id || (account.steamId && h.steamId && h.steamId === account.steamId)),
           ) || null;
-          if (!ownedHost) return sendJson(res, 403, { ok: false, error: 'Bu bilgisayar hesabınıza ait değil' });
-          compositeKey = ownedHost.compositeKey;
+          if (!ownedHost) {
+            cloudHostSecret = accounts.getPairedHostSecret(account.id, hostId);
+            if (!cloudHostSecret) return sendJson(res, 403, { ok: false, error: 'Bu bilgisayar hesabınıza ait değil' });
+            compositeKey = `cloud:${account.id}:${hostId}`;
+          } else {
+            compositeKey = ownedHost.compositeKey;
+          }
         }
         const existingRoom = roomStreams.get(roomId);
         if (existingRoom?.userKey && userKey && existingRoom.userKey !== userKey) {
@@ -691,6 +796,63 @@ export function createServer(options = {}) {
             sendSse(r, 'session_start', startPayload);
             notified++;
           }
+        }
+        if (cloudHostSecret) {
+          notified = 1;
+          (async () => {
+            try {
+              const [{ createPeerSession }, { CmRemotePlayClient }, { startSteamSession }] = await Promise.all([
+                import('../pc-bridge/bridge.mjs'),
+                import('../pc-bridge/steam/cm-remoteplay.mjs'),
+                import('../pc-bridge/steam/session.mjs'),
+              ]);
+              const cmClient = new CmRemotePlayClient();
+              await cmClient.connect();
+              cmClient.registerStatusUpdate({
+                steamId: cloudHostSecret.steamId,
+                deviceId: cloudHostSecret.deviceId,
+              });
+              const emitToBrowser = (type, payload) => {
+                const msg = { from: 'host', type, payload };
+                pushRoomSignal(room.queue, msg, maxRoomQueue);
+                for (const r of room.client) sendSse(r, 'signal', msg);
+              };
+              const peer = createPeerSession({
+                roomId,
+                hostName: cloudHostSecret.name,
+                host: {
+                  hostname: cloudHostSecret.name,
+                  address: 'cloud',
+                  client_id: cloudHostSecret.hostClientId,
+                  steamId: cloudHostSecret.steamId,
+                },
+                mode,
+                quality,
+                viewport,
+                bitrateMode,
+                experimentalVideoCodec,
+                enableMicrophone,
+                gameId,
+                sendSignal: emitToBrowser,
+                startSteamSession: (opts) => startSteamSession({
+                  ...opts,
+                  cmClient,
+                  steamId: cloudHostSecret.steamId,
+                  clientId: cloudHostSecret.deviceId,
+                  secretKey: Buffer.from(cloudHostSecret.secretKeyHex, 'hex'),
+                }),
+                onClose: () => {
+                  room.onClientSignal = null;
+                  cmClient.close();
+                },
+              });
+              room.onClientSignal = ({ type, payload }) => peer.handleSignal(type, payload);
+            } catch (err) {
+              const msg = { from: 'host', type: 'pin_error', payload: { error: err?.message || 'Bulut akış başlatılamadı' } };
+              pushRoomSignal(room.queue, msg, maxRoomQueue);
+              for (const r of room.client) sendSse(r, 'signal', msg);
+            }
+          })();
         }
         return sendJson(res, 200, { ok: true, notified });
       } catch (e) {
@@ -772,6 +934,9 @@ export function createServer(options = {}) {
         pushRoomSignal(room.queue, msg, maxRoomQueue);
         const target = from === 'host' ? room.client : room.host;
         for (const r of target) sendSse(r, 'signal', msg);
+        if (from === 'client' && typeof room.onClientSignal === 'function') {
+          room.onClientSignal({ type, payload: b.payload });
+        }
         return sendJson(res, 200, { ok: true });
       } catch (e) {
         return sendJson(res, 400, { ok: false, error: e.message });

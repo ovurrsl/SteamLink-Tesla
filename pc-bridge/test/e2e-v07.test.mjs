@@ -1069,6 +1069,7 @@ test('E2E-4: DualSense Gamepad API -> DataChannel -> pc-bridge -> SteamSession &
     await waitFor(() => mockSteam.events.dsReports.filter((r) => r.fullReport[0] === 0x01 && r.fullReport.length >= 64).length >= 1, {
       label: 'Steam host opening DualSense RemoteHID device',
     });
+    await new Promise((r) => setTimeout(r, 50));
 
     const baseCount = mockSteam.events.dsReports.filter((r) => r.fullReport[0] === 0x01 && r.fullReport.length >= 64).length;
     inputDc.send(Buffer.from(binPayload));

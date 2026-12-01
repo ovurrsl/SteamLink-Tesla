@@ -134,13 +134,8 @@ function persistUserKey(key) {
   } catch {}
 }
 
-function updateUrlUserKey(key) {
-  try {
-    const url = new URL(window.location.href);
-    if (key) url.searchParams.set('u', key);
-    else url.searchParams.delete('u');
-    history.replaceState(null, '', url.toString());
-  } catch {}
+function updateUrlUserKey() {
+  // Temiz URL politikası: adres çubuğuna ?u= veya kod eklenmez.
 }
 
 function initUserKey() {
@@ -154,10 +149,26 @@ function initUserKey() {
   userKey = urlKey || storedKey;
   if (userKey) {
     persistUserKey(userKey);
-    if (!urlKey) updateUrlUserKey(userKey);
-  } else if (params.has('u')) {
-    updateUrlUserKey('');
   }
+  if (params.has('u') || params.has('steam_token') || params.has('claim')) {
+    try {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('u');
+      cleanUrl.searchParams.delete('steam_token');
+      cleanUrl.searchParams.delete('steam_user');
+      cleanUrl.searchParams.delete('claim');
+      history.replaceState(null, '', cleanUrl.pathname + (cleanUrl.search ? cleanUrl.search : ''));
+    } catch {}
+  }
+  fetch('/api/auth/me', { credentials: 'same-origin' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      if (d?.ok && d.user?.username) {
+        try { localStorage.setItem('steamlink.accountUser', d.user.username); } catch {}
+        void refreshHosts();
+      }
+    })
+    .catch(() => {});
 }
 
 function getQssPrefs() {

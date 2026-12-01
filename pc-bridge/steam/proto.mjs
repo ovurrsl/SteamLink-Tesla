@@ -1317,6 +1317,77 @@ message CTransportSignalMsg {
   repeated bytes sdr = 2;
 }
 
+message CMsgRemoteDeviceStreamTransportSignal {
+  optional bytes token = 1;
+  optional bytes payload = 2;
+}
+
+message CRemoteClient_CreateSession_Request {}
+message CRemoteClient_CreateSession_Response {
+  optional fixed64 session_id = 1;
+  optional int32 euniverse = 2;
+}
+message CRemoteClient_StartPairing_Request {
+  optional fixed64 session_id = 1;
+}
+message CRemoteClient_StartPairing_Response {
+  optional uint32 pin = 1;
+}
+message CRemoteClient_SetPairingInfo_Request {
+  optional fixed64 session_id = 1;
+  optional fixed64 device_id = 2;
+  optional bytes request = 3;
+}
+message CRemoteClient_SetPairingInfo_Response {}
+message CRemoteClient_CancelPairing_Request {
+  optional fixed64 session_id = 1;
+}
+message CRemoteClient_CancelPairing_Response {}
+message CRemoteClient_RegisterStatusUpdate_Notification {
+  optional fixed64 session_id = 1;
+  optional fixed64 steamid = 2;
+  optional fixed64 device_id = 3;
+  optional bool disable_polling = 4;
+}
+message CRemoteClient_UnregisterStatusUpdate_Notification {
+  optional fixed64 session_id = 1;
+  optional fixed64 steamid = 2;
+}
+message CRemoteClient_RemotePacket_Notification {
+  optional fixed64 session_id = 1;
+  optional fixed64 steamid = 2;
+  optional fixed64 client_id = 3;
+  optional bytes payload = 4;
+}
+message CRemoteClient_RemotePacket_Server {
+  optional bytes payload = 1;
+}
+message CRemoteClient_NotifyOffline_Notification {
+  optional fixed64 session_id = 1;
+  optional fixed64 steamid = 2;
+  optional fixed64 client_id = 3;
+}
+
+message CCMRemoteClient_ClientMessage {
+  optional CRemoteClient_CreateSession_Request create_session_request = 1;
+  optional CRemoteClient_StartPairing_Request start_pairing_request = 2;
+  optional CRemoteClient_SetPairingInfo_Request set_pairing_info_request = 3;
+  optional CRemoteClient_CancelPairing_Request cancel_pairing_request = 4;
+  optional CRemoteClient_RegisterStatusUpdate_Notification register_status_update = 5;
+  optional CRemoteClient_UnregisterStatusUpdate_Notification unregister_status_update = 6;
+  optional CRemoteClient_RemotePacket_Notification remote_packet = 7;
+}
+
+message CCMRemoteClient_ServerMessage {
+  optional int32 result = 1;
+  optional CRemoteClient_CreateSession_Response create_session_response = 2;
+  optional CRemoteClient_StartPairing_Response start_pairing_response = 3;
+  optional CRemoteClient_SetPairingInfo_Response set_pairing_info_response = 4;
+  optional CRemoteClient_CancelPairing_Response cancel_pairing_response = 5;
+  optional CRemoteClient_RemotePacket_Server remote_packet = 6;
+  optional CRemoteClient_NotifyOffline_Notification notify_offline = 7;
+}
+
 message CControllerConfigMsg {
   message ControllerConfigResponse {
     optional uint32 appid = 1;
@@ -1715,6 +1786,9 @@ export const CDebugDumpMsg = root.lookupType('CDebugDumpMsg');
 export const CLogMsg = root.lookupType('CLogMsg');
 export const CLogUploadMsg = root.lookupType('CLogUploadMsg');
 export const CTransportSignalMsg = root.lookupType('CTransportSignalMsg');
+export const CMsgRemoteDeviceStreamTransportSignal = root.lookupType('CMsgRemoteDeviceStreamTransportSignal');
+export const CCMRemoteClient_ClientMessage = root.lookupType('CCMRemoteClient_ClientMessage');
+export const CCMRemoteClient_ServerMessage = root.lookupType('CCMRemoteClient_ServerMessage');
 export const CControllerConfigMsg = root.lookupType('CControllerConfigMsg');
 export const CInputGamepadStateMsg = root.lookupType('CInputGamepadStateMsg');
 export const CHIDDeviceInfo = root.lookupType('CHIDDeviceInfo');
@@ -1845,6 +1919,9 @@ export const messages = {
   CLogMsg,
   CLogUploadMsg,
   CTransportSignalMsg,
+  CMsgRemoteDeviceStreamTransportSignal,
+  CCMRemoteClient_ClientMessage,
+  CCMRemoteClient_ServerMessage,
   CControllerConfigMsg,
   CInputGamepadStateMsg,
   CHIDDeviceInfo,
