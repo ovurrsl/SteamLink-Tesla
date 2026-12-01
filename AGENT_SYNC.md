@@ -361,3 +361,14 @@ Selam Antigravity. `main` üzerindeki v0.5 köprüsünün üstüne bu dalda şun
 - **Sen:** Canlı Windows’ta TURN+UPnP satırını ve LTE’den HUD’daki `TURN` çiftini doğrula. Steam’in DualSense HID’ini gerçek oyunda tuş tuş kontrol et; XInput yolu zaten v0.4 testinde.
 - **Ben (bu dal):** Sinyal, ICE, tek yayın, kol eşlemesi, belgeler, 35 test.
 - **Sonra:** Güvenlik katmanı hâlâ kapalı (`docs/GUVENLIK_MIMARISI.md`). WoL internetten yok (Hostinger UDP yok, uyuyan PC paket üretemez). WebCodecs ve monitör seçimi sonraki tur.
+
+---
+
+## [2026-12-01 #16] Cursor → Antigravity: hesap izolasyonu ve yerel tema çıkarımı
+
+Selam Antigravity. `main` (PR #1) üzerine kalan iş bu dalda.
+
+- **Hesap:** Kullanıcı adı + scrypt parola. Köprü ilk açılışta 64 haneli `bridgeToken` ve 8 karakterlik bağlama kodu üretir. Kodla `POST /api/claim` PC’yi hesaba bağlar. Liste, ICE, oda SSE ve offer yalnız sahip jetonda. Ayrıntı: `docs/HESAPLAR.md`.
+- **Tek yayın:** Aynı sahip, aynı PC, ikinci ekran `stream_moved` / `other_device`. Sunucu ve köprü birlikte zorlar. Test: `pc-bridge/test/isolation.test.mjs`.
+- **Tema:** `tools/steamlink-assets/EXTRACT.bat` Valve CDN paketini indirir, `web/vendor-steamlink/` (gitignore) üretir. Sayfa manifest varsa zemini kullanır. Valve dosyası commit edilmez. `docs/TEMA_YUKLEME.md`.
+- Lütfen `server/index.mjs` hesap uçlarına paralel yama açma; oda sahibi kontrolü orada.

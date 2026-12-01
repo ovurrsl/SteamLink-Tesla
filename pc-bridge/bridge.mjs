@@ -30,6 +30,7 @@ import { listenStatus } from './status-server.mjs';
 import { startNatServices } from './nat/index.mjs';
 import { nextBitrateKbps, viewportToStreamSize } from '../web/stream-prefs.js';
 import { discoverInstalledGames } from './steam/library.mjs';
+import { claimLink, loadOwnerIdentity } from './owner.mjs';
 
 export const DEFAULT_SERVER_URL = 'https://breezy-dodgerblue-rabbit-18.hostingersite.com';
 export const DEFAULT_ICE_SERVERS = [
@@ -712,7 +713,7 @@ export function resolveUserKey(argv = process.argv.slice(2), keyFilePath) {
 let cachedGames = [];
 let gamesReadAt = 0;
 
-async function sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice = null }) {
+async function sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice = null, bridgeToken = null, claimCode = null }) {
   const host = await discoverLocalSteam({ timeoutMs: 1200 }).catch(() => null);
   const steamFound = Boolean(host);
   if (Date.now() - gamesReadAt > 60_000) {
@@ -726,6 +727,8 @@ async function sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice = null 
       body: JSON.stringify({
         userKey,
         hostId,
+        bridgeToken,
+        claimCode,
         name: host?.hostname || hostName,
         steamFound,
         games: cachedGames,
@@ -790,11 +793,13 @@ const deviceLock = createDeviceLock({
   filePath: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.approved-devices.json'),
 });
 
+let activeBridgeToken = null;
+
 async function postRoomSignal(serverUrl, roomId, type, payload) {
   await fetch(`${serverUrl}/api/room/signal`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ roomId, from: 'host', type, payload }),
+    body: JSON.stringify({ roomId, from: 'host', type, payload, bridgeToken: activeBridgeToken }),
   }).catch(() => {});
 }
 
@@ -928,7 +933,8 @@ export async function handleSession(roomId, sessionOpts = {}) {
 
   while (!abort.signal.aborted) {
     try {
-      const res = await fetch(`${serverUrl}/api/room/events?roomId=${roomId}&role=host`, {
+      const tokenQuery = activeBridgeToken ? `&bridgeToken=${activeBridgeToken}` : '';
+      const res = await fetch(`${serverUrl}/api/room/events?roomId=${roomId}&role=host${tokenQuery}`, {
         signal: abort.signal,
         headers: { Accept: 'text/event-stream' },
       });
@@ -966,6 +972,8 @@ async function main() {
   const argv = process.argv.slice(2);
   const { serverUrl, authFilePath, userKeyFilePath } = parseArgs(argv);
   const userKey = resolveUserKey(argv, userKeyFilePath);
+  const owner = loadOwnerIdentity(path.dirname(fileURLToPath(import.meta.url)));
+  activeBridgeToken = owner.bridgeToken;
   const hostName = os.hostname();
   const hostId = crypto.createHash('sha256').update(hostName).digest('hex').slice(0, 16);
 
@@ -973,7 +981,8 @@ async function main() {
   console.log('SteamLink-Tesla PC Köprüsü v0.6');
   console.log(`PC: ${hostName} (${hostId}) | Sunucu: ${serverUrl}`);
   console.log(`Kullanıcı Kodu: ${userKey}`);
-  console.log(`Tarayıcı / Tesla URL: ${serverUrl}/?u=${userKey}`);
+  console.log(`Bu PC'yi hesabınıza bağlama kodu: ${owner.claimCode}`);
+  console.log(`Bağlantı adresi: ${claimLink(serverUrl, owner.claimCode)}`);
   bridgeLogger.info(`Köprü açıldı ${hostName} ${userKey}`);
 
   try {
@@ -1003,6 +1012,8 @@ async function main() {
       portMapOk: Boolean(natHandle?.portMap?.ok),
       publicIp: natHandle?.publicIp || null,
       approvalPin,
+      claimCode: owner.claimCode,
+      claimUrl: claimLink(serverUrl, owner.claimCode),
       logs: bridgeLogger?.tail() || [],
     }), Number(process.env.STEAMLINK_STATUS_PORT || 47989));
     console.log(`Yerel durum: http://127.0.0.1:${status.port}/`);
@@ -1010,14 +1021,18 @@ async function main() {
     console.error('[durum] sayfa açılamadı:', err.message);
   }
 
-  const host = await sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice: publishedIce });
+  const host = await sendHeartbeat({
+    serverUrl, userKey, hostId, hostName, ice: publishedIce, bridgeToken: owner.bridgeToken, claimCode: owner.claimCode,
+  });
   lastSteamHost = host;
   console.log(
     `Yerel Steam (UDP 27036): ${host ? `BULUNDU (${host.hostname || 'Steam'})` : 'Henüz yanıt yok (Steam açık mı?)'}`,
   );
 
   const hbTimer = setInterval(() => {
-    void sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice: publishedIce }).then((found) => {
+    void sendHeartbeat({
+      serverUrl, userKey, hostId, hostName, ice: publishedIce, bridgeToken: owner.bridgeToken, claimCode: owner.claimCode,
+    }).then((found) => {
       lastSteamHost = found;
     });
   }, 20_000);
@@ -1031,7 +1046,7 @@ async function main() {
   });
 
   await listenSse(
-    `${serverUrl}/api/host/events?u=${encodeURIComponent(userKey)}&hostId=${hostId}`,
+    `${serverUrl}/api/host/events?bridgeToken=${owner.bridgeToken}&hostId=${hostId}`,
     (ev, data) => {
       if (ev === 'session_start' && data?.roomId) {
         void handleSession(data.roomId, {

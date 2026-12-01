@@ -13,6 +13,9 @@ export function createStatusServer(getState) {
     const pin = state.approvalPin
       ? `<p class="pin">Onay PIN: <strong>${escapeHtml(state.approvalPin)}</strong></p>`
       : '<p>Bekleyen cihaz onayı yok.</p>';
+    const claim = state.claimCode
+      ? `<p class="pin">Hesaba bağlama kodu: <strong>${escapeHtml(state.claimCode)}</strong></p><p>${escapeHtml(state.claimUrl || '')}</p>`
+      : '';
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(`<!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><title>Steam Link köprü</title>
@@ -27,6 +30,7 @@ pre{white-space:pre-wrap;background:#091018;padding:12px;border-radius:8px}
 <p>TURN UDP <code>${state.turnUdp ?? '—'}</code> TCP <code>${state.turnTcp ?? '—'}</code>
  · UPnP: <strong>${state.portMapOk ? 'oldu' : 'olmadı'}</strong></p>
 ${pin}
+${claim}
 <p>Genel IPv4: <code>${escapeHtml(state.publicIp || 'yok')}</code></p>
 <pre>${lines || 'Henüz günlük yok.'}</pre>
 </body></html>`);

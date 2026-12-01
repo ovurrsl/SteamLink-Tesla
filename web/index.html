@@ -179,6 +179,18 @@
                 </div>
 
                 <div class="game-shelf" id="gameShelf" aria-label="Oyunlar"></div>
+                <form class="user-key-bar settings-user-key" id="accountForm" autocomplete="off">
+                  <label class="user-key-label" for="accountName">Hesap</label>
+                  <input class="user-key-input" id="accountName" type="text" maxlength="32" placeholder="kullanıcı adı" autocomplete="username" />
+                  <input class="user-key-input" id="accountPass" type="password" minlength="8" placeholder="parola" autocomplete="current-password" />
+                  <button class="user-key-btn" id="btnLogin" type="submit">Giriş</button>
+                  <button class="user-key-btn" id="btnRegister" type="button">Kayıt</button>
+                </form>
+                <form class="user-key-bar settings-user-key" id="claimForm" autocomplete="off">
+                  <label class="user-key-label" for="claimCode">PC kodu</label>
+                  <input class="user-key-input" id="claimCode" type="text" maxlength="8" placeholder="8 karakter" spellcheck="false" />
+                  <button class="user-key-btn" type="submit">Bu PC'yi bağla</button>
+                </form>
                 <form class="user-key-bar settings-user-key" id="userKeyForm" autocomplete="off">
                   <label class="user-key-label" for="userKeyInput">Kullanıcı Kodu</label>
                   <input class="user-key-input" id="userKeyInput" type="text" maxlength="48" placeholder="ör. ali-pc" aria-label="Kullanıcı Kodu" spellcheck="false" />
