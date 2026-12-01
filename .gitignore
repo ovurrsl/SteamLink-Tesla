@@ -7,3 +7,8 @@ pc-bridge/.approved-devices.json
 pc-bridge/logs/
 .env
 *.log
+web/vendor-steamlink/
+server/public/vendor-steamlink/
+server/data/
+pc-bridge/.owner-secret
+pc-bridge/.claim-code

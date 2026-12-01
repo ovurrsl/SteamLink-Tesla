@@ -1,0 +1,92 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+
+export const USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
+export const BRIDGE_TOKEN_RE = /^[a-f0-9]{64}$/;
+export const CLAIM_CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
+
+const CLAIM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function hashBridgeToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function randomBridgeToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+export function randomClaimCode() {
+  const bytes = crypto.randomBytes(8);
+  let code = '';
+  for (let i = 0; i < 8; i += 1) code += CLAIM_ALPHABET[bytes[i] % CLAIM_ALPHABET.length];
+  return code;
+}
+
+export function hashPassword(password, salt = crypto.randomBytes(16)) {
+  const hash = crypto.scryptSync(String(password), salt, 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  return { salt: salt.toString('hex'), hash: hash.toString('hex') };
+}
+
+export function checkPassword(password, saltHex, hashHex) {
+  const actual = crypto.scryptSync(String(password), Buffer.from(saltHex, 'hex'), 32, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  const expected = Buffer.from(hashHex, 'hex');
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+export function createAccountBook() {
+  const accounts = new Map();
+  const sessions = new Map();
+  let seq = 0;
+
+  return {
+    register(username, password) {
+      const name = String(username || '').trim();
+      if (!USERNAME_RE.test(name)) return { ok: false, status: 400, error: 'Geçersiz kullanıcı adı' };
+      if (typeof password !== 'string' || password.length < 8) return { ok: false, status: 400, error: 'Parola en az 8 karakter' };
+      const key = name.toLowerCase();
+      if (accounts.has(key)) return { ok: false, status: 409, error: 'Bu ad alınmış' };
+      seq += 1;
+      const record = { id: `acct-${seq}`, username: name, ...hashPassword(password) };
+      accounts.set(key, record);
+      const token = crypto.randomBytes(32).toString('hex');
+      sessions.set(token, record.id);
+      return { ok: true, status: 200, token, accountId: record.id, username: name };
+    },
+
+    login(username, password) {
+      const name = String(username || '').trim().toLowerCase();
+      const record = accounts.get(name);
+      if (!record || !checkPassword(password || '', record.salt, record.hash)) {
+        return { ok: false, status: 401, error: 'Ad veya parola yanlış' };
+      }
+      const token = crypto.randomBytes(32).toString('hex');
+      sessions.set(token, record.id);
+      return { ok: true, status: 200, token, accountId: record.id, username: record.username };
+    },
+
+    accountForToken(token) {
+      if (typeof token !== 'string' || !BRIDGE_TOKEN_RE.test(token)) return null;
+      const id = sessions.get(token);
+      if (!id) return null;
+      for (const record of accounts.values()) {
+        if (record.id === id) return { id: record.id, username: record.username };
+      }
+      return null;
+    },
+  };
+}
+
+export function readBearer(req) {
+  const header = req.headers?.authorization || req.headers?.Authorization || '';
+  const match = /^Bearer\s+([a-f0-9]{64})$/i.exec(String(header).trim());
+  return match ? match[1].toLowerCase() : null;
+}
+
+export function loadJson(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    throw err;
+  }
+}

@@ -1,5 +1,6 @@
 import { controllerLabel, detectControllerKind, hintFaces, normalizeGamepad } from './gamepad-map.js';
 import { viewportToStreamSize } from './stream-prefs.js';
+import { applyVendorTheme } from './theme.js';
 
 // SteamLink-Tesla Tarayıcı İstemcisi v0.6
 // - Hostinger yalnızca ilk WebRTC el sıkışmasını yapar; DataChannel açılınca SSE kapatılır.
@@ -581,9 +582,21 @@ function applyAudioSettings({ sendDc = true } = {}) {
 }
 
 // --- Host Keşfi & Render ---
+function accountToken() {
+  try { return localStorage.getItem('steamlink.accountToken') || ''; } catch { return ''; }
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const token = accountToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return fetch(url, { ...options, headers });
+}
+
 async function refreshHosts() {
   if (new URLSearchParams(location.search).get('ekran')) return;
-  if (!userKey) {
+  const token = accountToken();
+  if (!userKey && !token) {
     hosts = [];
     selectedHostId = null;
     if (btnPin) btnPin.disabled = true;
@@ -600,7 +613,9 @@ async function refreshHosts() {
 
   setStatus('Bilgisayarlar aranıyor...');
   try {
-    const r = await fetch(`/api/hosts?u=${encodeURIComponent(userKey)}`, { cache: 'no-store' });
+    const r = token
+      ? await apiFetch('/api/hosts', { cache: 'no-store' })
+      : await fetch(`/api/hosts?u=${encodeURIComponent(userKey)}`, { cache: 'no-store' });
     const data = await r.json();
     hosts = data.hosts || [];
     renderHosts();
@@ -1163,7 +1178,7 @@ async function startWebRtcSession(mode = 'stream') {
     { urls: 'stun:stun.cloudflare.com:3478' },
   ];
   try {
-    const iceRes = await fetch(`/api/ice?u=${encodeURIComponent(userKey)}&hostId=${encodeURIComponent(selectedHostId)}`, { cache: 'no-store' });
+    const iceRes = await apiFetch(`/api/ice?u=${encodeURIComponent(userKey || '')}&hostId=${encodeURIComponent(selectedHostId)}`, { cache: 'no-store' });
     const iceJson = await iceRes.json();
     if (Array.isArray(iceJson.iceServers) && iceJson.iceServers.length) iceServers = iceJson.iceServers;
     const natBox = document.getElementById('natBox');
@@ -1197,7 +1212,7 @@ async function startWebRtcSession(mode = 'stream') {
 
   pc.onicecandidate = async (ev) => {
     if (ev.candidate) {
-      await fetch('/api/room/signal', {
+      await apiFetch('/api/room/signal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ roomId, from: 'client', type: 'ice', payload: ev.candidate }),
@@ -1234,7 +1249,7 @@ async function startWebRtcSession(mode = 'stream') {
           pc.restartIce();
           const restartOffer = await pc.createOffer({ iceRestart: true });
           await pc.setLocalDescription(restartOffer);
-          await fetch('/api/room/signal', {
+          await apiFetch('/api/room/signal', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ roomId, from: 'client', type: 'offer', payload: restartOffer }),
@@ -1246,7 +1261,8 @@ async function startWebRtcSession(mode = 'stream') {
 
   const pendingIce = [];
   let remoteReady = false;
-  roomEs = new EventSource(`/api/room/events?roomId=${roomId}&role=client`);
+  const access = accountToken() ? `&access=${encodeURIComponent(accountToken())}` : '';
+  roomEs = new EventSource(`/api/room/events?roomId=${roomId}&role=client${access}`);
   roomEs.addEventListener('signal', async (ev) => {
     if (!pc) return;
     const msg = JSON.parse(ev.data);
@@ -1286,7 +1302,7 @@ async function startWebRtcSession(mode = 'stream') {
     }
   });
 
-  await fetch('/api/session/start', {
+  await apiFetch('/api/session/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -1306,7 +1322,7 @@ async function startWebRtcSession(mode = 'stream') {
 
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
-  await fetch('/api/room/signal', {
+          await apiFetch('/api/room/signal', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ roomId, from: 'client', type: 'offer', payload: offer }),
@@ -1928,7 +1944,7 @@ pinForm.addEventListener('submit', (e) => {
     return;
   }
   if (pendingDeviceApproval) {
-    fetch('/api/room/signal', {
+    apiFetch('/api/room/signal', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ roomId: currentRoomId, from: 'client', type: 'device_pin', payload: { pin } }),
@@ -1989,6 +2005,7 @@ function fitStages() {
 }
 fitStages();
 window.addEventListener('resize', fitStages);
+applyVendorTheme().catch(() => {});
 btnPlay?.focus();
 btnClosePin.addEventListener('click', closePinModal);
 btnCloseSettings.addEventListener('click', closeSettingsView);
@@ -2090,7 +2107,61 @@ userKeyForm?.addEventListener('submit', (e) => {
   refreshHosts();
 });
 
+document.getElementById('accountForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await submitAccount('/api/account/login');
+});
+document.getElementById('btnRegister')?.addEventListener('click', () => submitAccount('/api/account/register'));
+document.getElementById('claimForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  await claimCurrentPc(document.getElementById('claimCode')?.value || '');
+});
+
+async function submitAccount(path) {
+  const username = document.getElementById('accountName')?.value || '';
+  const password = document.getElementById('accountPass')?.value || '';
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    setStatus(data.error || 'Hesap işlemi başarısız');
+    return;
+  }
+  localStorage.setItem('steamlink.accountToken', data.token);
+  setStatus(`Giriş yapıldı: ${data.username}`);
+  const pending = new URLSearchParams(location.search).get('claim');
+  if (pending) await claimCurrentPc(pending);
+  else refreshHosts();
+}
+
+async function claimCurrentPc(code) {
+  const clean = String(code || '').trim().toUpperCase();
+  if (!accountToken()) {
+    setStatus('Önce hesap oluşturun veya giriş yapın, sonra PC kodunu girin.');
+    openSettingsView('computer');
+    return;
+  }
+  const res = await apiFetch('/api/claim', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: clean }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setStatus(data.error || 'PC bağlanamadı');
+    return;
+  }
+  setStatus(`${data.name || 'PC'} hesabınıza bağlandı`);
+  refreshHosts();
+}
+
 initUserKey();
+const pendingClaim = new URLSearchParams(location.search).get('claim');
+if (pendingClaim && accountToken()) claimCurrentPc(pendingClaim);
+else if (pendingClaim) openSettingsView('computer');
 initTouchController();
 loadSettings();
 updateMuteUi();

@@ -10,6 +10,13 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  BRIDGE_TOKEN_RE,
+  CLAIM_CODE_RE,
+  createAccountBook,
+  hashBridgeToken,
+  readBearer,
+} from './accounts.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -202,7 +209,34 @@ export function createServer(options = {}) {
   const hosts = new Map();       // `${userKey}:${hostId}` -> { userKey, hostId, name, steamFound, localIp, lastSeen, games, ice }
   const hostStreams = new Map(); // `${userKey}:${hostId}` -> Set<ServerResponse>
   const roomStreams = new Map(); // roomId -> { host: Set<res>, client: Set<res>, queue: [], createdAt, lastActivity, userKey }
-  const activeStreams = new Map(); // `${userKey}:${hostId}` -> { roomId, deviceKey, generation, clientTs }
+  const activeStreams = new Map(); // composite host key -> { roomId, deviceKey, generation, clientTs }
+  const accounts = options.accounts || createAccountBook();
+  const authHits = new Map();
+
+  function clientIp(req) {
+    return req.socket?.remoteAddress || 'local';
+  }
+
+  function allowAuth(req, limit = options.authRateLimit ?? 30) {
+    const now = Date.now();
+    const key = clientIp(req);
+    let bucket = authHits.get(key);
+    if (!bucket || now > bucket.reset) bucket = { n: 0, reset: now + 60_000 };
+    bucket.n += 1;
+    authHits.set(key, bucket);
+    return bucket.n <= limit;
+  }
+
+  let requestUrl = null;
+  function accountFrom(req) {
+    const queryToken = requestUrl?.searchParams?.get('access') || '';
+    const token = readBearer(req) || (BRIDGE_TOKEN_RE.test(queryToken) ? queryToken : null);
+    return accounts.accountForToken(token);
+  }
+
+  function bridgeKey(token, hostId) {
+    return `bridge:${hashBridgeToken(token)}:${hostId}`;
+  }
 
   function pruneExpiredHosts(now = Date.now()) {
     for (const [key, h] of hosts) {
@@ -315,18 +349,69 @@ export function createServer(options = {}) {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
+    requestUrl = url;
     const p = url.pathname;
+
+    if (p === '/api/account/register' && req.method === 'POST') {
+      if (!allowAuth(req)) return sendJson(res, 429, { ok: false, error: 'Çok fazla deneme' });
+      try {
+        const b = await readJson(req);
+        const result = accounts.register(b.username, b.password);
+        return sendJson(res, result.status, result.ok
+          ? { ok: true, token: result.token, username: result.username }
+          : { ok: false, error: result.error });
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e.message });
+      }
+    }
+
+    if (p === '/api/account/login' && req.method === 'POST') {
+      if (!allowAuth(req)) return sendJson(res, 429, { ok: false, error: 'Çok fazla deneme' });
+      try {
+        const b = await readJson(req);
+        const result = accounts.login(b.username, b.password);
+        return sendJson(res, result.status, result.ok
+          ? { ok: true, token: result.token, username: result.username }
+          : { ok: false, error: result.error });
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e.message });
+      }
+    }
+
+    if (p === '/api/claim' && req.method === 'POST') {
+      if (!allowAuth(req)) return sendJson(res, 429, { ok: false, error: 'Çok fazla deneme' });
+      const account = accountFrom(req);
+      if (!account) return sendJson(res, 401, { ok: false, error: 'Giriş gerekli' });
+      try {
+        const b = await readJson(req);
+        const code = typeof b.code === 'string' ? b.code.trim().toUpperCase() : '';
+        if (!CLAIM_CODE_RE.test(code)) return sendJson(res, 400, { ok: false, error: 'Kod 8 karakter olmalı' });
+        let found = null;
+        for (const host of hosts.values()) {
+          if (host.claimCode === code) found = host;
+        }
+        if (!found) return sendJson(res, 404, { ok: false, error: 'Bu koda ait köprü yok' });
+        if (found.ownerAccountId && found.ownerAccountId !== account.id) {
+          return sendJson(res, 403, { ok: false, error: 'Bu köprü başka bir hesaba bağlı' });
+        }
+        found.ownerAccountId = account.id;
+        return sendJson(res, 200, { ok: true, hostId: found.hostId, name: found.name });
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e.message });
+      }
+    }
 
     // --- API: PC Heartbeat ---
     if (p === '/api/host/heartbeat' && req.method === 'POST') {
       try {
         const b = await readJson(req);
+        const bridgeToken = typeof b.bridgeToken === 'string' && BRIDGE_TOKEN_RE.test(b.bridgeToken) ? b.bridgeToken : null;
         const userKey = sanitizeUserKey(b.userKey ?? b.u);
         const hostId = sanitizeId(b.hostId);
-        if (!userKey || !hostId) {
+        if ((!bridgeToken && !userKey) || !hostId) {
           return sendJson(res, 400, { ok: false, error: 'Invalid or missing userKey or hostId' });
         }
-        const compositeKey = `${userKey}:${hostId}`;
+        const compositeKey = bridgeToken ? bridgeKey(bridgeToken, hostId) : `${userKey}:${hostId}`;
         const now = Date.now();
         ensureHostCapacity(compositeKey, now);
         const previous = hosts.get(compositeKey);
@@ -340,8 +425,16 @@ export function createServer(options = {}) {
           lastSeen: now,
           games: b.games === undefined ? (previous?.games || []) : sanitizeGames(b.games),
           ice: b.ice === undefined ? (previous?.ice || null) : sanitizeIceConfig(b.ice),
+          bridgeTokenHash: bridgeToken ? hashBridgeToken(bridgeToken) : null,
+          claimCode: (typeof b.claimCode === 'string' && CLAIM_CODE_RE.test(b.claimCode.trim().toUpperCase()))
+            ? b.claimCode.trim().toUpperCase()
+            : (previous?.claimCode || null),
+          ownerAccountId: previous?.ownerAccountId || null,
+          compositeKey,
         });
-        return sendJson(res, 200, { ok: true });
+        return sendJson(res, 200, bridgeToken
+          ? { ok: true, claimed: Boolean(previous?.ownerAccountId) }
+          : { ok: true });
       } catch (e) {
         return sendJson(res, 400, { ok: false, error: e.message });
       }
@@ -349,14 +442,18 @@ export function createServer(options = {}) {
 
     // --- API: Açık PC Listesi (yalnızca eşleşen userKey için, asla sızıntı yapmaz) ---
     if (p === '/api/hosts' && req.method === 'GET') {
+      const account = accountFrom(req);
       const userKey = sanitizeUserKey(url.searchParams.get('u'));
-      if (!userKey) {
+      if (!account && !userKey) {
         return sendJson(res, 200, { ok: true, hosts: [] });
       }
       const now = Date.now();
       const list = [];
       for (const h of hosts.values()) {
-        if (h.userKey === userKey && now - h.lastSeen < hostTtlMs) {
+        const owned = account
+          ? h.ownerAccountId === account.id
+          : h.userKey === userKey && !h.bridgeTokenHash;
+        if (owned && now - h.lastSeen < hostTtlMs) {
           list.push({
             hostId: h.hostId,
             name: h.name,
@@ -373,12 +470,15 @@ export function createServer(options = {}) {
 
     // --- API: PC Bridge SSE (100 sn sonra temiz yenileme) ---
     if (p === '/api/host/events' && req.method === 'GET') {
+      const bridgeToken = BRIDGE_TOKEN_RE.test(url.searchParams.get('bridgeToken') || '')
+        ? url.searchParams.get('bridgeToken')
+        : null;
       const userKey = sanitizeUserKey(url.searchParams.get('u'));
       const hostId = sanitizeId(url.searchParams.get('hostId'));
-      if (!userKey || !hostId) {
+      if ((!bridgeToken && !userKey) || !hostId) {
         return sendJson(res, 400, { ok: false, error: 'Missing or invalid u or hostId' });
       }
-      const compositeKey = `${userKey}:${hostId}`;
+      const compositeKey = bridgeToken ? bridgeKey(bridgeToken, hostId) : `${userKey}:${hostId}`;
       ensureHostStreamCapacity(compositeKey);
       beginSse(res);
 
@@ -422,19 +522,30 @@ export function createServer(options = {}) {
     if (p === '/api/session/start' && req.method === 'POST') {
       try {
         const b = await readJson(req);
+        const account = accountFrom(req);
         const userKey = sanitizeUserKey(b.userKey ?? b.u);
         const hostId = sanitizeId(b.hostId);
         const roomId = sanitizeId(b.roomId);
-        if (!userKey || !hostId || !roomId) {
+        if ((!account && !userKey) || !hostId || !roomId) {
           return sendJson(res, 400, { ok: false, error: 'Missing or invalid userKey, hostId, or roomId' });
         }
+        let compositeKey = userKey ? `${userKey}:${hostId}` : null;
+        let ownedHost = null;
+        if (account) {
+          ownedHost = [...hosts.values()].find((h) => h.hostId === hostId && h.ownerAccountId === account.id) || null;
+          if (!ownedHost) return sendJson(res, 403, { ok: false, error: 'Bu bilgisayar hesabınıza ait değil' });
+          compositeKey = ownedHost.compositeKey;
+        }
         const existingRoom = roomStreams.get(roomId);
-        if (existingRoom?.userKey && existingRoom.userKey !== userKey) {
+        if (existingRoom?.userKey && userKey && existingRoom.userKey !== userKey) {
           return sendJson(res, 403, { ok: false, error: 'Room belongs to another user' });
         }
-        getRoom(roomId, userKey);
-
-        const compositeKey = `${userKey}:${hostId}`;
+        if (existingRoom?.ownerAccountId && (!account || existingRoom.ownerAccountId !== account.id)) {
+          return sendJson(res, 403, { ok: false, error: 'Room belongs to another user' });
+        }
+        const room = getRoom(roomId, userKey);
+        if (account) room.ownerAccountId = account.id;
+        if (ownedHost?.bridgeTokenHash) room.bridgeTokenHash = ownedHost.bridgeTokenHash;
         const listeners = hostStreams.get(compositeKey);
         const mode = typeof b.mode === 'string' && b.mode.trim() ? b.mode.trim() : 'stream';
         const quality = typeof b.quality === 'string' && b.quality.trim() ? b.quality.trim() : 'balanced';
@@ -499,6 +610,19 @@ export function createServer(options = {}) {
       if (!roomId) {
         return sendJson(res, 400, { ok: false, error: 'Missing or invalid roomId' });
       }
+      const existingRoom = roomStreams.get(roomId);
+      if (existingRoom?.ownerAccountId && role === 'client') {
+        const account = accountFrom(req);
+        if (!account || account.id !== existingRoom.ownerAccountId) {
+          return sendJson(res, 403, { ok: false, error: 'Bu oda size ait değil' });
+        }
+      }
+      if (existingRoom?.bridgeTokenHash && role === 'host') {
+        const token = url.searchParams.get('bridgeToken') || '';
+        if (!BRIDGE_TOKEN_RE.test(token) || hashBridgeToken(token) !== existingRoom.bridgeTokenHash) {
+          return sendJson(res, 403, { ok: false, error: 'Köprü jetonu geçersiz' });
+        }
+      }
       beginSse(res);
       const room = getRoom(roomId);
       room[role].add(res);
@@ -535,6 +659,19 @@ export function createServer(options = {}) {
         if (!roomId || !from || !type) {
           return sendJson(res, 400, { ok: false, error: 'Missing or invalid roomId, from, or type' });
         }
+        const existingRoom = roomStreams.get(roomId);
+        if (existingRoom?.ownerAccountId && from !== 'host') {
+          const account = accountFrom(req);
+          if (!account || account.id !== existingRoom.ownerAccountId) {
+            return sendJson(res, 403, { ok: false, error: 'Bu oda size ait değil' });
+          }
+        }
+        if (existingRoom?.bridgeTokenHash && from === 'host') {
+          const token = typeof b.bridgeToken === 'string' ? b.bridgeToken : '';
+          if (!BRIDGE_TOKEN_RE.test(token) || hashBridgeToken(token) !== existingRoom.bridgeTokenHash) {
+            return sendJson(res, 403, { ok: false, error: 'Köprü jetonu geçersiz' });
+          }
+        }
         const room = getRoom(roomId);
         const msg = { from, type, payload: b.payload };
         pushRoomSignal(room.queue, msg, maxRoomQueue);
@@ -547,11 +684,14 @@ export function createServer(options = {}) {
     }
 
     if (p === '/api/ice' && req.method === 'GET') {
+      const account = accountFrom(req);
       const userKey = sanitizeUserKey(url.searchParams.get('u'));
       const hostId = sanitizeId(url.searchParams.get('hostId'));
-      if (!userKey || !hostId) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
-      const host = hosts.get(`${userKey}:${hostId}`);
-      if (!host || host.userKey !== userKey) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
+      if ((!account && !userKey) || !hostId) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
+      const host = account
+        ? [...hosts.values()].find((h) => h.hostId === hostId && h.ownerAccountId === account.id)
+        : hosts.get(`${userKey}:${hostId}`);
+      if (!host || (userKey && host.userKey !== userKey && !account)) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
       return sendJson(res, 200, {
         ok: true,
         iceServers: host.ice?.iceServers || [],
