@@ -926,18 +926,25 @@ async function startWebRtcSession(mode = 'stream') {
   const size = viewportToStreamSize(window.innerWidth, window.innerHeight, vpOpts);
   streamStats.textContent = 'Bağlanıyor...';
 
-  if (mode === 'stream') {
+  const hostDisplayName = hosts.find((h) => h.hostId === selectedHostId)?.name || 'Bilgisayar';
+  const armConnectTimeout = (ms = 25000) => {
+    if (connectTimeoutTimer) {
+      clearTimeout(connectTimeoutTimer);
+      connectTimeoutTimer = null;
+    }
+    if (mode !== 'stream') return;
     connectTimeoutTimer = setTimeout(() => {
       if (pc && pc.connectionState !== 'connected' && !streamView.classList.contains('active')) {
         cleanupConnection();
-        const hostName = hosts.find((h) => h.hostId === selectedHostId)?.name || 'Bilgisayar';
         showConnectionFailureDialog(
-          `${hostName} ile bağlantı gerçekleştirilemiyor`,
+          `${hostDisplayName} ile bağlantı gerçekleştirilemiyor`,
           "Onay zaman aşımına uğradı. Lütfen bilgisayarınızın açık olduğundan ve Steam'in çalıştığından emin olun.",
         );
       }
-    }, 25000);
-  }
+    }, ms);
+  };
+
+  armConnectTimeout(25000);
 
   let iceServers = [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -1055,6 +1062,10 @@ async function startWebRtcSession(mode = 'stream') {
         showStreamMoved(msg.payload?.reason);
       } else if (msg.type === 'device_required') {
         pendingDeviceApproval = true;
+        if (connectTimeoutTimer) {
+          clearTimeout(connectTimeoutTimer);
+          connectTimeoutTimer = null;
+        }
         officialScreens?.setConnectingStatus('Güvenlik kodu bekleniyor...');
         officialScreens?.showDialog({
           title: 'Cihaz Onayı',
@@ -1077,9 +1088,14 @@ async function startWebRtcSession(mode = 'stream') {
         });
       } else if (msg.type === 'device_ok') {
         pendingDeviceApproval = false;
+        armConnectTimeout(25000);
         officialScreens?.closeDialog();
         officialScreens?.setConnectingStatus('Cihaz onaylandı. Yayın başlatılıyor...');
       } else if (msg.type === 'device_denied') {
+        if (connectTimeoutTimer) {
+          clearTimeout(connectTimeoutTimer);
+          connectTimeoutTimer = null;
+        }
         officialScreens?.setDialogError('Onay reddedildi veya PIN yanlış. Yeni kodu deneyin.');
       } else if (msg.type === 'pin_code') {
         officialScreens?.showDialog({
