@@ -6,6 +6,7 @@
 //   3) WebRTC P2P kurulduğu anda Hostinger bağlantısı kapanır → 0 medya yükü, 0 kesinti.
 
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
