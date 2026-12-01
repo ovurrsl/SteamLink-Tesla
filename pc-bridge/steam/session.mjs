@@ -1277,7 +1277,7 @@ export class SteamSession extends EventEmitter {
    * timestamps and stats 14..18 (never NetworkDurationMS stat 6 due to clock skew).
    */
   sendStatsList() {
-    if (this.state !== 'connected' || !this.sock) return false;
+    if (this.state !== 'connected' || (!this.sock && !this.transport)) return false;
     const nowMs = Date.now();
     const elapsedSec = Math.max(0.2, (nowMs - this._statsWindowStartMs) / 1000);
     const serverBitrateKbps = Math.round((this._stats.serverBytesWindow * 8) / elapsedSec / 1000);
@@ -1783,7 +1783,7 @@ export class SteamSession extends EventEmitter {
   }
 
   _sendControlMessage(controlType, MessageType, obj = {}) {
-    if (!this.sock || this.state === 'closed') return false;
+    if ((!this.sock && !this.transport) || this.state === 'closed') return false;
     const protoBytes = encodeMessage(MessageType, obj);
     const payload = PLAINTEXT_CONTROL_TYPES.has(controlType)
       ? protoBytes
