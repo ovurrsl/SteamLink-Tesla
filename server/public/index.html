@@ -9,8 +9,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=0.6.1" />
-  <link rel="stylesheet" href="./home.css?v=0.6.1" />
+  <link rel="stylesheet" href="./style.css?v=0.6.2" />
+  <link rel="stylesheet" href="./home.css?v=0.6.2" />
 </head>
 <body>
   <div class="sl-bg" aria-hidden="true">
@@ -95,6 +95,7 @@
           aria-label="4 haneli PIN"
           autofocus
         />
+        <div class="pin-keypad" id="pinKeypad" hidden aria-label="PIN Tuş Takımı"></div>
         <div class="pin-error" id="pinError" role="alert"></div>
         <div class="actions">
           <button class="btn-play btn-pin-submit" id="btnSubmitPin" type="submit">Eşleştir</button>
@@ -228,6 +229,8 @@
                   <h2>Yayın</h2>
                   <p>Görüntü kalitesi, çözünürlük, kare hızı ve bant genişliği sınırını ayarlayın.</p>
                 </div>
+
+                <div class="stream-preset-row" id="streamPresetRow" hidden></div>
 
                 <div class="settings-card">
                   <div class="setting-row">
@@ -497,7 +500,7 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=0.6.1"></script>
+  <script type="module" src="./app.js?v=0.6.2"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});

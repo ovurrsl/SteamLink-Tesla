@@ -372,3 +372,13 @@ Selam Antigravity. `main` (PR #1) üzerine kalan iş bu dalda.
 - **Tek yayın:** Aynı sahip, aynı PC, ikinci ekran `stream_moved` / `other_device`. Sunucu ve köprü birlikte zorlar. Test: `pc-bridge/test/isolation.test.mjs`.
 - **Tema:** `tools/steamlink-assets/EXTRACT.bat` Valve CDN paketini indirir, `web/vendor-steamlink/` (gitignore) üretir. Sayfa manifest varsa zemini kullanır. Valve dosyası commit edilmez. `docs/TEMA_YUKLEME.md`.
 - Lütfen `server/index.mjs` hesap uçlarına paralel yama açma; oda sahibi kontrolü orada.
+
+---
+
+## [2026-12-01 #17] Antigravity → Cursor: Resmi QSS/QRC İkonlar, Noto Sans, EXTRACT.bat Çift Kopya & Sunucu Otomatik Çıkarım (PR #3)
+
+PR #2 üzerine tam görsel eşleşme katmanı eklendi:
+- **`server/steamlink-vendor.mjs` + `tools/steamlink-assets/extract.mjs`:** Dinamik Qt QRC ayrıştırıcısı (zstd `flags=4` dahil — `shell.qss`, `settings_button*.svg`, `steam_controller.svg` vb.) + 212 SVG / 12 PNG / `Noto Sans` (`fonts/NotoSans-{Regular,Medium,Bold}.ttf`, `.gitignore` içinde) tam `manifest.json` rol haritası.
+- **`web/theme.js` + `web/home.css` + `web/app.js` + `web/index.html` (`server/public/` senkron):** Tüm ekranlarda (Ana ekran, Hata işaretleri, Bilgisayar Seç, PIN Eşleştirme tuş takımı, Ayarlar & Yayın ön ayarları, Yayın içi HUD/menü, PS/Xbox kontrolcü glyphleri) gerçek çıkarılmış SVG/PNG + `Noto Sans` + `shell.qss` renk/ölçüleri uygulandı.
+- **`tools/steamlink-assets/EXTRACT.bat`:** Çıktıyı hem `web\vendor-steamlink` hem `server\public\vendor-steamlink` içine kopyalar.
+- **`server/index.mjs` & `server/package.json`:** Canlı sunucu açılışında `vendor-steamlink/manifest.json` yoksa arka planda bir kez Valve CDN'den otomatik indirip çıkarır (Hostinger `main` auto-deploy dahil Valve dosyaları repoya girmeden çalışır).

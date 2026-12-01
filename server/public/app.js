@@ -1,6 +1,12 @@
 import { controllerLabel, detectControllerKind, hintFaces, normalizeGamepad } from './gamepad-map.js';
 import { viewportToStreamSize } from './stream-prefs.js';
-import { applyVendorTheme } from './theme.js';
+import {
+  applyVendorTheme,
+  syncVendorStatusRows,
+  syncVendorControllerGlyphs,
+  syncVendorMuteIcon,
+  syncVendorHostLists,
+} from './theme.js';
 
 // SteamLink-Tesla Tarayıcı İstemcisi v0.6
 // - Hostinger yalnızca ilk WebRTC el sıkışmasını yapar; DataChannel açılınca SSE kapatılır.
@@ -516,6 +522,7 @@ function renderSettingsComputerPanel() {
     settingsHostListCard.hidden = true;
     settingsHostList.innerHTML = '';
   }
+  syncVendorHostLists(hosts, selectedHostId);
 }
 
 function openSettingsView(tabName = null) {
@@ -557,6 +564,7 @@ function updateMuteUi() {
   const isMuted = remoteAudio.muted || !chkAudioEnabled.checked;
   btnMute.textContent = isMuted ? '🔇' : '🔊';
   btnMute.setAttribute('aria-label', isMuted ? 'Sesi Aç' : 'Sesi Kapat');
+  syncVendorMuteIcon(isMuted);
 }
 
 function applyAudioSettings({ sendDc = true } = {}) {
@@ -638,6 +646,9 @@ function setHomeRow(nameId, markId, label, ok) {
     mark.classList.toggle('bad', !ok);
     mark.classList.toggle('alert', !ok);
   }
+  if (markId === 'rowHostMark') syncVendorStatusRows({ hostOk: Boolean(ok) });
+  else if (markId === 'rowPadMark') syncVendorStatusRows({ padOk: Boolean(ok), padKind: activePadKind });
+  else if (markId === 'rowNetMark') syncVendorStatusRows({ netOk: Boolean(ok) });
 }
 
 function renderHosts() {
@@ -670,6 +681,7 @@ function renderHosts() {
       });
     });
   }
+  syncVendorHostLists(hosts, selectedHostId);
   renderSettingsComputerPanel();
   renderGames();
 }
@@ -1588,6 +1600,7 @@ function applyHintFaces(kind) {
     const label = hint.querySelector('.hint-label');
     if (label) label.textContent = face.label;
   });
+  syncVendorControllerGlyphs(kind);
 }
 
 function startInputLoop() {
@@ -2005,7 +2018,21 @@ function fitStages() {
 }
 fitStages();
 window.addEventListener('resize', fitStages);
-applyVendorTheme().catch(() => {});
+function syncAllVendorDynamic() {
+  const current = hosts.find((h) => h.hostId === selectedHostId);
+  const hostOk = Boolean(current?.steamFound);
+  const padOk = document.getElementById('rowPadMark')?.classList.contains('ok') || false;
+  const netOk = document.getElementById('rowNetMark')?.classList.contains('ok') || false;
+  syncVendorStatusRows({ hostOk, padOk, netOk, padKind: activePadKind });
+  syncVendorHostLists(hosts, selectedHostId);
+  syncVendorMuteIcon(remoteAudio.muted || !chkAudioEnabled.checked);
+  syncVendorControllerGlyphs(activePadKind);
+  const q = selQuality?.value;
+  document.querySelectorAll('#streamPresetRow .preset-card-btn').forEach((n) => {
+    n.classList.toggle('active', n.dataset.preset === q);
+  });
+}
+applyVendorTheme().then((ok) => { if (ok) syncAllVendorDynamic(); }).catch(() => {});
 btnPlay?.focus();
 btnClosePin.addEventListener('click', closePinModal);
 btnCloseSettings.addEventListener('click', closeSettingsView);
@@ -2013,6 +2040,9 @@ btnCloseSettings.addEventListener('click', closeSettingsView);
 // Ayar kontrolleri
 selQuality.addEventListener('change', () => {
   if (selQuality.value !== 'custom') applyPresetToFields(selQuality.value);
+  document.querySelectorAll('#streamPresetRow .preset-card-btn').forEach((n) => {
+    n.classList.toggle('active', n.dataset.preset === selQuality.value);
+  });
   saveSettings();
 });
 for (const customCtrl of [selResolution, selFps]) {
@@ -2179,27 +2209,42 @@ window.addEventListener('resize', () => {
   }, 500);
 });
 
-const preview = new URLSearchParams(location.search).get('ekran');
+const previewParams = new URLSearchParams(location.search);
+const preview = previewParams.get('ekran');
 if (preview) {
-  hosts = [{
-    hostId: 'onizleme',
-    name: 'Oyun PC',
-    steamFound: true,
-    games: [{ appid: '570', name: 'Örnek Oyun' }],
-  }];
+  const padParam = previewParams.get('pad');
+  if (padParam === 'ps') {
+    activePadKind = 'dualsense';
+    applyHintFaces('dualsense');
+  }
+  hosts = [
+    { hostId: 'onizleme', name: 'Home', steamFound: preview !== 'hata', games: [{ appid: '570', name: 'Dota 2' }] },
+    { hostId: 'ikinci', name: 'Z890', steamFound: true, games: [] },
+  ];
   selectedHostId = 'onizleme';
   userKey = userKey || 'onizleme';
-  hosts[0].name = 'Home';
   renderHosts();
-  setHomeRow('rowPadName', 'rowPadMark', 'Steam Controller', true);
-  setHomeRow('rowNetName', 'rowNetMark', 'Good Connection', true);
-  if (preview === 'yayin' || preview === 'tasindi') {
+  if (preview === 'hata') {
+    setHomeRow('rowPadName', 'rowPadMark', 'No Controller', false);
+    setHomeRow('rowNetName', 'rowNetMark', 'No Connection', false);
+  } else {
+    setHomeRow('rowPadName', 'rowPadMark', padParam === 'ps' ? 'DualSense Wireless Controller' : 'Steam Controller', true);
+    setHomeRow('rowNetName', 'rowNetMark', 'Good Connection', true);
+  }
+  if (preview === 'bilgisayarlar' && hostSelect) hostSelect.hidden = false;
+  if (preview === 'yardim' && helpView) helpView.hidden = false;
+  if (preview === 'yayin' || preview === 'tasindi' || preview === 'menu') {
     streamView.classList.add('active');
     streamStats.textContent = 'Gecikme 28 ms · 60 fps · kayıp 0.1% · 12.0 Mbps · yerel → yerel udp';
   }
+  if (preview === 'menu') {
+    const sm = document.getElementById('streamMenu');
+    if (sm) sm.hidden = false;
+    touchController.hidden = false;
+  }
   if (preview === 'tasindi') showStreamMoved('other_device');
   if (preview === 'pin') openPinModal({ message: 'PC konsolundaki 4 haneli PIN’i girin.' });
-  if (preview === 'ayarlar') openSettingsView();
+  if (preview === 'ayarlar') openSettingsView(previewParams.get('tab') || null);
 }
 
 // === Canlı Performans HUD'ı (Stream Overlay) & Tam Gamepad Menü Navigasyonu ===
