@@ -558,8 +558,21 @@ export function createServer(options = {}) {
         const deviceKey = sanitizeDeviceKey(b.deviceKey);
         const gameId = /^\d{1,10}$/.test(String(b.gameId || '')) ? String(b.gameId) : null;
         const viewport = b.viewport && Number(b.viewport.w) > 0 && Number(b.viewport.h) > 0
-          ? { w: Math.round(Number(b.viewport.w)), h: Math.round(Number(b.viewport.h)) }
+          ? {
+            w: Math.round(Number(b.viewport.w)),
+            h: Math.round(Number(b.viewport.h)),
+            ...(Number(b.viewport.dpr) > 0 ? { dpr: Number(b.viewport.dpr) } : {}),
+            ...(b.viewport.dataSaver ? { dataSaver: true } : {}),
+            ...(typeof b.viewport.mcuHint === 'string' && b.viewport.mcuHint ? { mcuHint: b.viewport.mcuHint } : {}),
+          }
           : null;
+        const bitrateMode = b.bitrateMode === 'manual' || b.bitrateMode === 'adaptive'
+          ? b.bitrateMode
+          : null;
+        const experimentalVideoCodec = b.experimentalVideoCodec === 'hevc' || b.experimentalVideoCodec === 'av1'
+          ? b.experimentalVideoCodec
+          : null;
+        const enableMicrophone = Boolean(b.enableMicrophone);
         const clientTs = Number(b.clientTs);
 
         if (mode === 'stream') {
@@ -591,9 +604,12 @@ export function createServer(options = {}) {
         }
 
         const startPayload = { roomId, mode, quality };
+        if (bitrateMode) startPayload.bitrateMode = bitrateMode;
         if (deviceKey) startPayload.deviceKey = deviceKey;
         if (gameId) startPayload.gameId = gameId;
         if (viewport) startPayload.viewport = viewport;
+        if (experimentalVideoCodec) startPayload.experimentalVideoCodec = experimentalVideoCodec;
+        if (enableMicrophone) startPayload.enableMicrophone = true;
         if (Number.isFinite(clientTs)) startPayload.clientTs = clientTs;
 
         let notified = 0;
@@ -703,6 +719,31 @@ export function createServer(options = {}) {
         iceServers: host.ice?.iceServers || [],
         nat: host.ice?.nat || null,
       });
+    }
+
+    if (p === '/api/probe' && req.method === 'POST') {
+      try {
+        const b = await readJson(req);
+        const summary = {
+          ts: Date.now(),
+          ua: String(b.ua || req.headers['user-agent'] || '').slice(0, 200),
+          dpr: Number(b.dpr) || 1,
+          isSecureContext: Boolean(b.isSecureContext),
+          hasWebRTC: Boolean(b.hasWebRTC),
+          videoDecoder: b.videoDecoder || {},
+          rtpCapabilities: Array.isArray(b.rtpCapabilities) ? b.rtpCapabilities.slice(0, 20) : [],
+        };
+        if (!globalThis.__slProbeReports) globalThis.__slProbeReports = [];
+        globalThis.__slProbeReports.push(summary);
+        if (globalThis.__slProbeReports.length > 25) globalThis.__slProbeReports.shift();
+        return sendJson(res, 200, { ok: true, stored: globalThis.__slProbeReports.length });
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e.message });
+      }
+    }
+
+    if (p === '/api/probe' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, reports: globalThis.__slProbeReports || [] });
     }
 
     // --- Statik Web Arayüzü (public/ veya ../web/) ---

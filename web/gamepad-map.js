@@ -1,6 +1,20 @@
-// Gamepad API -> standart düğme dizisi.
+// Gamepad API -> standart düğme dizisi + kompakt 18 baytlık ikili kodlayıcı.
 // mapping === 'standard' masaüstü Chrome.
 // mapping boşsa Tesla / Linux ham düzeni (Chromium DualSense ve XInput eşlemesi).
+
+export const GAMEPAD_BINARY_MAGIC = 0x47; // 'G'
+export const GAMEPAD_BINARY_VERSION = 1;
+export const GAMEPAD_BINARY_BYTE_LENGTH = 18;
+
+const KIND_TO_ID = {
+  generic: 0,
+  'xbox-360': 1,
+  'xbox-one': 2,
+  'xbox-series': 3,
+  ds4: 4,
+  dualsense: 5,
+};
+const ID_TO_KIND = ['generic', 'xbox-360', 'xbox-one', 'xbox-series', 'ds4', 'dualsense'];
 
 export function detectControllerKind(id = '') {
   const s = String(id || '').toLowerCase();
@@ -8,8 +22,12 @@ export function detectControllerKind(id = '') {
   if (/dualshock|05c4|09cc|playstation 4|ps4|wireless controller/.test(s)) return 'ds4';
   if (/xbox series|0b12|0b13|series x|series s/.test(s)) return 'xbox-series';
   if (/xbox one|02ea|02d1|02ff|02fd|0b20/.test(s)) return 'xbox-one';
-  if (/xbox|x-box|xinput|045e|hid-compliant game controller/.test(s)) return 'xbox-360';
+  if (/xbox|x-box|xinput|045e|hid-compliant game controller|tesla virtual gamepad/.test(s)) return 'xbox-360';
   return 'generic';
+}
+
+export function isTeslaVirtualGamepad(id = '') {
+  return /tesla\s+virtual\s+gamepad/i.test(String(id || ''));
 }
 
 function buttonValue(buttons, index) {
@@ -55,9 +73,22 @@ function blankButtons() {
   return Array(18).fill(0);
 }
 
+function maybeSwapTeslaAbxy(buttons, pad) {
+  if (!isTeslaVirtualGamepad(pad?.id)) return;
+  const b0 = buttons[0];
+  const b1 = buttons[1];
+  const b2 = buttons[2];
+  const b3 = buttons[3];
+  buttons[0] = b1;
+  buttons[1] = b0;
+  buttons[2] = b3;
+  buttons[3] = b2;
+}
+
 function fromStandard(pad, kind) {
   const buttons = blankButtons();
   for (let i = 0; i < 18; i += 1) buttons[i] = buttonValue(pad.buttons, i);
+  maybeSwapTeslaAbxy(buttons, pad);
   const axes = [
     axisValue(pad.axes, 0),
     axisValue(pad.axes, 1),
@@ -118,6 +149,7 @@ function fromXInputRaw(pad, kind) {
   buttons[1] = buttonValue(pad.buttons, 1);
   buttons[2] = buttonValue(pad.buttons, 2);
   buttons[3] = buttonValue(pad.buttons, 3);
+  maybeSwapTeslaAbxy(buttons, pad);
   buttons[4] = buttonValue(pad.buttons, 4);
   buttons[5] = buttonValue(pad.buttons, 5);
   const lt = triggerFromAxis(axisValue(pad.axes, 2, -1));
@@ -147,6 +179,7 @@ function finish(kind, mapping, buttons, axes, lt, rt, pad) {
   return {
     kind,
     mapping,
+    slot: Number.isInteger(pad?.index) ? Math.max(0, Math.min(3, pad.index)) : 0,
     buttons,
     axes,
     triggers: [lt, rt],
@@ -165,6 +198,76 @@ export function normalizeGamepad(pad) {
   if (mapping === 'standard') return fromStandard(pad, kind);
   if (kind === 'dualsense' || kind === 'ds4') return fromPlayStationRaw(pad, kind);
   return fromXInputRaw(pad, kind === 'generic' ? 'xbox-360' : kind);
+}
+
+/**
+ * Compact 18-byte binary gamepad frame for low-overhead WebRTC DataChannel transmission:
+ * [0] magic = 0x47 ('G')
+ * [1] meta  = ((version & 0x03) << 6) | ((kindId & 0x0f) << 2) | (slot & 0x03)
+ * [2..5]  uint32LE W3C button bitmask (bits 0..17)
+ * [6..17] 6 x int16LE: lx, ly, rx, ry (-32767..32767), lt, rt (0..32767)
+ */
+export function encodeGamepadBinary(state) {
+  const buf = new ArrayBuffer(GAMEPAD_BINARY_BYTE_LENGTH);
+  const view = new DataView(buf);
+  const kindId = KIND_TO_ID[state?.kind] ?? 0;
+  const slot = Math.max(0, Math.min(3, Number(state?.slot) || 0));
+  view.setUint8(0, GAMEPAD_BINARY_MAGIC);
+  view.setUint8(1, ((GAMEPAD_BINARY_VERSION & 0x03) << 6) | ((kindId & 0x0f) << 2) | (slot & 0x03));
+
+  const btns = state?.buttons || [];
+  let mask = 0;
+  for (let i = 0; i < 18; i += 1) {
+    if (Number(btns[i]) > 0.5) mask |= (1 << i);
+  }
+  view.setUint32(2, mask >>> 0, true);
+
+  const clampI16 = (v) => Math.max(-32767, Math.min(32767, Math.round((Number(v) || 0) * 32767)));
+  const clampU15 = (v) => Math.max(0, Math.min(32767, Math.round((Number(v) || 0) * 32767)));
+  const axes = state?.axes || [];
+  view.setInt16(6, clampI16(axes[0]), true);
+  view.setInt16(8, clampI16(axes[1]), true);
+  view.setInt16(10, clampI16(axes[2]), true);
+  view.setInt16(12, clampI16(axes[3]), true);
+  view.setInt16(14, clampU15(btns[6] ?? state?.triggers?.[0]), true);
+  view.setInt16(16, clampU15(btns[7] ?? state?.triggers?.[1]), true);
+  return new Uint8Array(buf);
+}
+
+export function decodeGamepadBinary(raw) {
+  let u8;
+  if (raw instanceof Uint8Array) u8 = raw;
+  else if (raw instanceof ArrayBuffer) u8 = new Uint8Array(raw);
+  else if (ArrayBuffer.isView(raw)) u8 = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  else return null;
+
+  if (u8.byteLength < GAMEPAD_BINARY_BYTE_LENGTH || u8[0] !== GAMEPAD_BINARY_MAGIC) {
+    return null;
+  }
+  const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const meta = view.getUint8(1);
+  const version = (meta >> 6) & 0x03;
+  if (version !== GAMEPAD_BINARY_VERSION) return null;
+  const kind = ID_TO_KIND[(meta >> 2) & 0x0f] || 'generic';
+  const slot = meta & 0x03;
+  const mask = view.getUint32(2, true);
+
+  const buttons = new Array(18).fill(0);
+  for (let i = 0; i < 18; i += 1) {
+    if ((mask & (1 << i)) !== 0) buttons[i] = 1;
+  }
+  const lt = Math.max(0, view.getInt16(14, true) / 32767);
+  const rt = Math.max(0, view.getInt16(16, true) / 32767);
+  buttons[6] = lt;
+  buttons[7] = rt;
+
+  const axes = [
+    view.getInt16(6, true) / 32767,
+    view.getInt16(8, true) / 32767,
+    view.getInt16(10, true) / 32767,
+    view.getInt16(12, true) / 32767,
+  ];
+  return { kind, slot, buttons, axes, triggers: [lt, rt] };
 }
 
 export function hintFaces(kind) {

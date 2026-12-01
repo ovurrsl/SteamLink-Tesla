@@ -14,21 +14,31 @@ import {
   MediaStreamTrack,
   RTCIceCandidate,
   RTCPeerConnection,
+  RTCRtpCodecParameters,
   RTCSessionDescription,
+  useAbsSendTime,
+  useFIR,
   useH264,
+  useNACK,
   useOPUS,
+  usePLI,
+  useREMB,
+  useTWCC,
+  useTransportWideCC,
 } from 'werift';
-import { H264RtpPacketizer, OpusRtpPacketizer, getOpusFrameSamples, splitAnnexBNals } from './rtp.mjs';
+import { H264RtpPacketizer, OpusRtpPacketizer, RtpPacer, getOpusFrameSamples, splitAnnexBNals } from './rtp.mjs';
+import { installExtendedNackCache } from './rtp-nack.mjs';
 import { discoverLocalSteam } from './steam/discovery.mjs';
 import { DEFAULT_AUTH_PATH, getHostAuth, pairDevice, removeHostAuth } from './steam/auth.mjs';
-import { ERemoteDeviceStreamingResult } from './steam/proto.mjs';
-import { startSteamSession } from './steam/session.mjs';
+import { ERemoteDeviceStreamingResult, EStreamVideoCodec } from './steam/proto.mjs';
+import { startSteamSession, streamingResultToTurkish } from './steam/session.mjs';
 import { createStreamLease } from './stream-lease.mjs';
 import { createDeviceLock, sanitizeDeviceKey } from './device-lock.mjs';
 import { createLogger } from './logger.mjs';
 import { listenStatus } from './status-server.mjs';
 import { startNatServices } from './nat/index.mjs';
 import { nextBitrateKbps, viewportToStreamSize } from '../web/stream-prefs.js';
+import { decodeGamepadBinary } from '../web/gamepad-map.js';
 import { discoverInstalledGames } from './steam/library.mjs';
 import { claimLink, loadOwnerIdentity } from './owner.mjs';
 
@@ -78,21 +88,56 @@ export function createRtcPeerConnection(options = {}) {
   return new RTCPeerConnection({
     iceServers,
     codecs: {
-      video: [useH264()],
-      audio: [useOPUS({ parameters: 'minptime=10;ptime=10;maxptime=20;useinbandfec=1;stereo=1;sprop-stereo=1' })],
+      video: [
+        useH264({
+          payloadType: 96,
+          rtcpFeedback: [useNACK(), usePLI(), useFIR(), useREMB(), useTWCC()],
+        }),
+        new RTCRtpCodecParameters({
+          mimeType: 'video/rtx',
+          clockRate: 90000,
+          payloadType: 97,
+          parameters: 'apt=96',
+        }),
+      ],
+      audio: [
+        useOPUS({
+          payloadType: 111,
+          parameters: 'minptime=10;ptime=10;maxptime=20;useinbandfec=1;stereo=1;sprop-stereo=1',
+        }),
+        new RTCRtpCodecParameters({
+          mimeType: 'audio/red',
+          clockRate: 48000,
+          channels: 2,
+          payloadType: 63,
+          parameters: '111/111',
+        }),
+      ],
+    },
+    headerExtensions: {
+      video: [useTransportWideCC(), useAbsSendTime()],
     },
   });
 }
 
 /**
- * Normalize and dispatch a DataChannel JSON message (current + v0.1 short schema).
+ * Normalize and dispatch a DataChannel JSON/binary message (current + v0.1 short schema).
  */
 export function dispatchInputMessage(msg, steamSession) {
-  if (!msg || typeof msg !== 'object' || !steamSession) return false;
+  if (!steamSession) return false;
+
+  if (Buffer.isBuffer(msg) || msg instanceof Uint8Array || msg instanceof ArrayBuffer) {
+    const pad = decodeGamepadBinary(msg);
+    if (!pad) return false;
+    return steamSession.sendGamepadState(pad);
+  }
+
+  if (!msg || typeof msg !== 'object') return false;
 
   const type = msg.type;
   if (type === 'gamepad' || msg.t === 'gp') {
     return steamSession.sendGamepadState({
+      slot: msg.slot ?? msg.i ?? 0,
       buttons: msg.buttons ?? msg.b ?? [],
       axes: msg.axes ?? msg.a ?? [],
       kind: msg.kind || msg.k,
@@ -102,8 +147,35 @@ export function dispatchInputMessage(msg, steamSession) {
     });
   }
 
-  if (type === 'key' || type === 'mouse' || msg.t === 'kd' || msg.t === 'ku' || msg.t === 'mm' || msg.t === 'md' || msg.t === 'mu') {
-    return false;
+  if (type === 'key' || msg.t === 'kd') {
+    return steamSession.sendKeyDown?.(msg.code ?? msg.scancode ?? msg.c, msg.modifiers ?? 0, msg.keycode ?? 0) ?? false;
+  }
+  if (msg.t === 'ku') {
+    return steamSession.sendKeyUp?.(msg.code ?? msg.scancode ?? msg.c, msg.modifiers ?? 0, msg.keycode ?? 0) ?? false;
+  }
+  if (type === 'text' || msg.t === 'txt') {
+    return steamSession.sendText?.(msg.text ?? msg.v ?? '') ?? false;
+  }
+  if (msg.t === 'mm' || type === 'mouse') {
+    return steamSession.sendMouseMotion?.({ x: msg.x, y: msg.y, dx: msg.dx, dy: msg.dy }) ?? false;
+  }
+  if (msg.t === 'md') {
+    return steamSession.sendMouseDown?.(msg.button ?? msg.b ?? 0) ?? false;
+  }
+  if (msg.t === 'mu') {
+    return steamSession.sendMouseUp?.(msg.button ?? msg.b ?? 0) ?? false;
+  }
+  if (msg.t === 'mw') {
+    return steamSession.sendMouseWheel?.(msg.dy ?? msg.deltaY ?? 0, msg.amount ?? 1) ?? false;
+  }
+  if (msg.t === 'td') {
+    return steamSession.sendTouchFingerDown?.(msg.id ?? 0, msg.x ?? 0, msg.y ?? 0) ?? false;
+  }
+  if (msg.t === 'tm') {
+    return steamSession.sendTouchFingerMotion?.(msg.id ?? 0, msg.x ?? 0, msg.y ?? 0) ?? false;
+  }
+  if (msg.t === 'tu') {
+    return steamSession.sendTouchFingerUp?.(msg.id ?? 0, msg.x ?? 0, msg.y ?? 0, Boolean(msg.canceled)) ?? false;
   }
 
   return false;
@@ -142,7 +214,13 @@ export function createBridgeSession(options = {}) {
   } = options;
 
   const preset = resolveQualityPreset(quality);
-  const fitted = viewport?.w && viewport?.h ? viewportToStreamSize(viewport.w, viewport.h) : null;
+  const fitted = viewport?.w && viewport?.h
+    ? viewportToStreamSize(viewport.w, viewport.h, {
+      dpr: viewport.dpr ?? 1,
+      dataSaver: Boolean(viewport.dataSaver),
+      mcuHint: viewport.mcuHint || null,
+    })
+    : null;
   const qualityCfg = fitted
     ? { ...preset, width: fitted.width, height: fitted.height }
     : preset;
@@ -157,6 +235,9 @@ export function createBridgeSession(options = {}) {
   const videoSender = pc.addTrack(videoTrack, videoStream);
   const audioSender = pc.addTrack(audioTrack, audioStream);
 
+  // P0-2: Expand NACK history from werift's 128 packets -> 4096 packets (+ RTX support)
+  installExtendedNackCache(videoSender, { historySize: 4096 });
+
   const h264Packetizer = new H264RtpPacketizer({
     mtu: 1200,
     fps: qualityCfg.framerate,
@@ -164,9 +245,16 @@ export function createBridgeSession(options = {}) {
   const opusPacketizer = new OpusRtpPacketizer({
     samplesPerFrame: 960,
   });
+  const rtpPacer = new RtpPacer({
+    targetBitrateKbps: qualityCfg.maxBitrateKbps,
+    burstMultiplier: 1.5,
+    minIntervalMs: 1,
+    maxIntervalMs: 2,
+  });
 
   let controlChannel = null;
   let inputChannel = null;
+  let videoDataChannel = null;
   let steamSession = null;
   let cachedHost = options.host ?? null;
   let pairingAbort = null;
@@ -181,6 +269,27 @@ export function createBridgeSession(options = {}) {
   let audioMuted = false;
   let isFirstAudioPacket = true;
   let opusFrameLogCount = 0;
+  let latestTwccKbps = 0;
+  let micEnabled = Boolean(options.enableMicrophone);
+  let expVideoCodec = options.experimentalVideoCodec || null; // 'hevc' | 'av1' | null
+
+  // Guard werift audioSender RED: only emit RED payloads if 'red' was selected as primary PT,
+  // preventing RFC 2198 headers from being sent inside raw Opus PT 111 packets.
+  const ensureAudioRedSafety = () => {
+    if (audioSender.codec && audioSender.codec.name?.toLowerCase() !== 'red') {
+      audioSender.redRedundantPayloadType = undefined;
+    }
+  };
+  audioSender.onReady?.subscribe(ensureAudioRedSafety);
+
+  if (videoSender.senderBWE?.onAvailableBitrate?.subscribe) {
+    videoSender.senderBWE.onAvailableBitrate.subscribe((bps) => {
+      if (Number.isFinite(bps) && bps > 0) {
+        latestTwccKbps = Math.round(bps / 1000);
+        steamSession?.recordClientMetrics?.({ linkBandwidthKbps: latestTwccKbps });
+      }
+    });
+  }
 
   const sendControl = (obj) => {
     const payload = JSON.stringify(obj);
@@ -207,14 +316,32 @@ export function createBridgeSession(options = {}) {
     lastVideoTs = ts;
 
     const packets = h264Packetizer.packetizeFrame(frameData, { timestamp: ts });
-    for (const pkt of packets) {
-      videoTrack.writeRtp(pkt);
+    rtpPacer.enqueue(packets, (pkt) => videoTrack.writeRtp(pkt), {
+      targetBitrateKbps: steamSession?.maxBitrateKbps || qualityCfg.maxBitrateKbps,
+    });
+  };
+
+  // P3: Experimental DataChannel Access Unit framing for HEVC/AV1 WebCodecs
+  const sendExperimentalVideoAu = (codecId, isKeyFrame, timestamp, frameId, data) => {
+    if (!videoDataChannel || videoDataChannel.readyState !== 'open' || !data?.length) return false;
+    const hdr = Buffer.allocUnsafe(12);
+    hdr[0] = codecId & 0xff;
+    hdr[1] = isKeyFrame ? 1 : 0;
+    hdr.writeUInt32LE(timestamp >>> 0, 2);
+    hdr.writeUInt32LE(frameId >>> 0, 6);
+    hdr.writeUInt16LE(0, 10);
+    try {
+      videoDataChannel.send(Buffer.concat([hdr, data]));
+      return true;
+    } catch {
+      return false;
     }
   };
 
   const emitOpusFrame = (audioData) => {
     if (cleanedUp || audioTrack.stopped || audioMuted) return;
     if (!audioData || audioData.length === 0) return;
+    ensureAudioRedSafety();
 
     // Strictly derive RTP timestamp increment from the Opus TOC duration (e.g. 480 for 10ms, 960 for 20ms)
     // instead of Steam's raw timestamp, avoiding clock-scale mismatch that inflates Chrome's jitter buffer.
@@ -264,7 +391,7 @@ export function createBridgeSession(options = {}) {
     for (const delayMs of [1500, 3500]) {
       const t = setTimeout(() => {
         if (!firstVideoLogged && !cleanedUp && steamSession === session) {
-          session.requestKeyframe?.();
+          session.requestKeyframe?.({ force: true });
         }
       }, delayMs);
       if (typeof t.unref === 'function') t.unref();
@@ -273,7 +400,7 @@ export function createBridgeSession(options = {}) {
 
     session.on('videoConfig', (cfg) => {
       console.log(`[steam] Video kanalı: ${cfg?.width ?? '?'}x${cfg?.height ?? '?'} codec=${cfg?.codec ?? '?'}`);
-      if (!sentCodecData && cfg?.codecData && cfg.codecData.length > 0) {
+      if (!sentCodecData && cfg?.codecData && cfg.codecData.length > 0 && (cfg?.codec ?? EStreamVideoCodec.k_EStreamVideoCodecH264) === EStreamVideoCodec.k_EStreamVideoCodecH264) {
         sentCodecData = true;
         const nals = splitAnnexBNals(cfg.codecData);
         const ts = Math.round((performance.now() - streamStartMs) * 90) >>> 0;
@@ -284,14 +411,18 @@ export function createBridgeSession(options = {}) {
           }
         }
       }
-      session.requestKeyframe?.();
+      session.requestKeyframe?.({ force: true });
     });
 
-    session.on('video', ({ data }) => {
+    session.on('video', ({ frameId, timestamp, isKeyFrame, codec, data }) => {
       if (!firstVideoLogged) {
         firstVideoLogged = true;
         clearKfTimers();
-        console.log(`[steam] İlk H.264 video karesi alındı (${data?.length || 0} bayt) -> WebRTC RTP aktarılıyor`);
+        console.log(`[steam] İlk video karesi alındı (codec=${codec ?? 4}, ${data?.length || 0} bayt)`);
+      }
+      if (codec === EStreamVideoCodec.k_EStreamVideoCodecHEVC || codec === EStreamVideoCodec.k_EStreamVideoCodecAV1) {
+        sendExperimentalVideoAu(codec, isKeyFrame, timestamp, frameId, data);
+        return;
       }
       emitH264Frame(data);
     });
@@ -313,6 +444,13 @@ export function createBridgeSession(options = {}) {
       });
     });
 
+    session.on('title', ({ title }) => sendControl({ type: 'steam_title', title }));
+    session.on('activity', (ev) => sendControl({ type: 'steam_activity', ...ev }));
+    session.on('targetFramerate', (ev) => sendControl({ type: 'steam_framerate', ...ev }));
+    session.on('captureFailed', (ev) => sendControl({ type: 'steam_capture_failed', ...ev }));
+    session.on('showKeyboard', () => sendControl({ type: 'steam_show_keyboard' }));
+    session.on('videoOverflow', (ev) => sendControl({ type: 'steam_video_overflow', ...ev }));
+
     session.on('error', (err) => {
       console.error('[steam] oturum hatası:', err.message);
     });
@@ -331,6 +469,11 @@ export function createBridgeSession(options = {}) {
     try {
       const secretKey = Buffer.from(authEntry.secretKeyHex, 'hex');
       console.log(`[steam] Akış isteniyor: ${host.hostname || host.address} (client_id=${host.client_id})`);
+      const supportedVideoCodecs = [
+        ...(expVideoCodec === 'av1' ? [EStreamVideoCodec.k_EStreamVideoCodecAV1] : []),
+        ...(expVideoCodec === 'hevc' ? [EStreamVideoCodec.k_EStreamVideoCodecHEVC] : []),
+        EStreamVideoCodec.k_EStreamVideoCodecH264,
+      ];
       const session = await startSteamSessionFn({
         host,
         secretKey,
@@ -340,6 +483,12 @@ export function createBridgeSession(options = {}) {
         height: qualityCfg.height,
         framerate: qualityCfg.framerate,
         maxBitrateKbps: qualityCfg.maxBitrateKbps,
+        bitrateMode: options.bitrateMode ?? 'adaptive',
+        disableClientCursor: options.disableClientCursor ?? true,
+        enableHevc: expVideoCodec === 'hevc',
+        enableAv1: expVideoCodec === 'av1',
+        enableMicrophone: micEnabled,
+        supportedVideoCodecs,
         gameId: gameId || undefined,
         streamDesktop: !gameId,
         onProgress: (ev) => {
@@ -362,10 +511,11 @@ export function createBridgeSession(options = {}) {
           message: 'Steam eşleştirme anahtarı geçersiz. 4 haneli yeni bir PIN girip PC’de onaylayın:',
         });
       } else {
+        const msg = err?.streamingResult !== undefined ? streamingResultToTurkish(err.streamingResult) : err.message;
         console.error('[steam] Akış başlatılamadı:', err.message);
         sendControl({
           type: 'pin_error',
-          error: `Steam akışı başlatılamadı: ${err.message}`,
+          error: `Steam akışı başlatılamadı: ${msg}`,
         });
       }
     } finally {
@@ -458,6 +608,17 @@ export function createBridgeSession(options = {}) {
   };
 
   const handleChannelMessage = (raw, sourceChannel = null) => {
+    // P0-4: Binary fast-path for 18-byte DataChannel gamepad frames
+    if (Buffer.isBuffer(raw) || raw instanceof Uint8Array || raw instanceof ArrayBuffer) {
+      const binPad = decodeGamepadBinary(raw);
+      if (binPad) {
+        if (!acceptInput || acceptInput()) {
+          steamSession?.sendGamepadState(binPad);
+        }
+        return;
+      }
+    }
+
     let msg;
     try {
       const text = typeof raw === 'string' ? raw : raw.toString('utf8');
@@ -492,19 +653,36 @@ export function createBridgeSession(options = {}) {
     }
 
     if (msg.type === 'display' && steamSession) {
-      const size = viewportToStreamSize(msg.w ?? msg.width, msg.h ?? msg.height);
+      const size = viewportToStreamSize(msg.w ?? msg.width, msg.h ?? msg.height, {
+        dpr: msg.dpr ?? 1,
+        dataSaver: Boolean(msg.dataSaver),
+        mcuHint: msg.mcuHint || null,
+      });
       steamSession.applyDisplay({ width: size.width, height: size.height });
       return;
     }
 
     if (msg.type === 'net' && steamSession) {
+      const rembKbps = Number(videoSender.receiverEstimatedMaxBitrate || 0n) / 1000;
+      const twccKbps = latestTwccKbps;
+      steamSession.recordClientMetrics({
+        rttMs: msg.rttMs,
+        packetLossPct: msg.lossPct,
+        linkBandwidthKbps: twccKbps || rembKbps || undefined,
+        clientBitrateKbps: msg.clientBitrateKbps,
+      });
       const next = nextBitrateKbps({
         current: steamSession.maxBitrateKbps,
         lossPct: msg.lossPct,
         rttMs: msg.rttMs,
+        rembKbps,
+        twccKbps,
         max: qualityCfg.maxBitrateKbps,
       });
-      if (next !== steamSession.maxBitrateKbps) steamSession.setTargetBitrate(next);
+      if (next !== steamSession.maxBitrateKbps) {
+        steamSession.setTargetBitrate(next);
+        rtpPacer.setTargetBitrate(next);
+      }
       return;
     }
 
@@ -513,12 +691,43 @@ export function createBridgeSession(options = {}) {
       return;
     }
 
+    if (msg.type === 'pause') {
+      steamSession?.pause();
+      return;
+    }
+    if (msg.type === 'resume') {
+      steamSession?.resume();
+      return;
+    }
+    if (msg.type === 'system_suspend') {
+      steamSession?.systemSuspend();
+      return;
+    }
+    if (msg.type === 'spectator') {
+      steamSession?.setSpectatorMode(Boolean(msg.enabled));
+      return;
+    }
+    if (msg.type === 'server_config') {
+      steamSession?.applyServerConfig(msg.config || {});
+      return;
+    }
+    if (msg.type === 'mic_start') {
+      steamSession?.startMicrophone({ frequency: msg.frequency || 48000, channels: msg.channels || 1 });
+      return;
+    }
+    if (msg.type === 'mic_stop') {
+      steamSession?.stopMicrophone();
+      return;
+    }
+
     if (acceptInput && !acceptInput()) return;
     dispatchInputMessage(msg, steamSession);
   };
 
   const registerChannel = (ch) => {
-    if (ch.label === 'control' || (!controlChannel && ch.label !== 'input')) {
+    if (ch.label === 'video-dc') {
+      videoDataChannel = ch;
+    } else if (ch.label === 'control' || (!controlChannel && ch.label !== 'input')) {
       controlChannel = ch;
     } else if (ch.label === 'input') {
       inputChannel = ch;
@@ -528,7 +737,7 @@ export function createBridgeSession(options = {}) {
     const onOpen = () => {
       if (opened) return;
       opened = true;
-      if (!flowStarted) {
+      if (!flowStarted && ch !== videoDataChannel) {
         // Give the peer a brief tick in case 'input' opens just before 'control'
         const t = setTimeout(() => {
           void beginFlow();
@@ -554,6 +763,7 @@ export function createBridgeSession(options = {}) {
   const cleanup = (reason = 'session_cleanup') => {
     if (cleanedUp) return;
     cleanedUp = true;
+    rtpPacer.stop();
     if (disconnectTimer) {
       clearTimeout(disconnectTimer);
       disconnectTimer = null;
@@ -812,6 +1022,9 @@ export async function handleSession(roomId, sessionOpts = {}) {
     deviceKey: rawDeviceKey = null,
     gameId = null,
     viewport = null,
+    bitrateMode = 'adaptive',
+    experimentalVideoCodec = null,
+    enableMicrophone = false,
   } = sessionOpts;
   const deviceKey = sanitizeDeviceKey(rawDeviceKey);
   console.log(`[session] Yeni tarayıcı oturumu: ${roomId} (mode=${mode}, quality=${quality})`);
@@ -831,6 +1044,9 @@ export async function handleSession(roomId, sessionOpts = {}) {
     quality,
     gameId,
     viewport,
+    bitrateMode,
+    experimentalVideoCodec,
+    enableMicrophone,
     iceServers: bridgeIceServers,
     acceptInput: () => !claim || streamLease.isCurrent(claim.generation),
     onClosed: (reason) => {
@@ -882,6 +1098,25 @@ export async function handleSession(roomId, sessionOpts = {}) {
   let remoteDescSet = false;
   let stashedOffer = null;
 
+  const waitIceGatherFallback = (timeoutMs = 1500) => new Promise((resolve) => {
+    if (bridge.pc.iceGatheringState === 'complete') {
+      resolve();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    bridge.pc.iceGatheringStateChange?.subscribe((st) => {
+      if (st === 'complete') finish();
+    });
+  });
+
   const applyOffer = async (msg) => {
     if (claim && !streamLease.isCurrent(claim.generation)) return;
     console.log('[webrtc] Offer alındı, Answer hazırlanıyor...');
@@ -892,7 +1127,10 @@ export async function handleSession(roomId, sessionOpts = {}) {
     }
     const answer = await bridge.pc.createAnswer();
     await bridge.pc.setLocalDescription(answer);
-    await postRoomSignal(serverUrl, roomId, 'answer', { type: answer.type, sdp: answer.sdp });
+    // P1-7: Non-trickle fallback — wait up to 1500ms so initial ICE candidates are embedded inside localDescription SDP
+    await waitIceGatherFallback(1500);
+    const localAnswer = bridge.pc.localDescription || answer;
+    await postRoomSignal(serverUrl, roomId, 'answer', { type: localAnswer.type, sdp: localAnswer.sdp });
     answerSent = true;
     console.log('[webrtc] Answer gönderildi');
     while (pendingLocalIce.length > 0) {
@@ -1057,6 +1295,9 @@ async function main() {
           deviceKey: data.deviceKey || null,
           gameId: data.gameId || null,
           viewport: data.viewport || null,
+          bitrateMode: data.bitrateMode || 'adaptive',
+          experimentalVideoCodec: data.experimentalVideoCodec || null,
+          enableMicrophone: Boolean(data.enableMicrophone),
         });
       }
     },
