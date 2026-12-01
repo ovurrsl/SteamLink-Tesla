@@ -722,7 +722,11 @@ export function createServer(options = {}) {
         let cloudHostSecret = null;
         if (account) {
           ownedHost = [...hosts.values()].find((h) =>
-            h.hostId === hostId && (h.ownerAccountId === account.id || (account.steamId && h.steamId && h.steamId === account.steamId)),
+            h.hostId === hostId && (
+              h.ownerAccountId === account.id ||
+              (account.steamId && h.steamId && h.steamId === account.steamId) ||
+              (account.anon && userKey && h.userKey === userKey && !h.bridgeTokenHash)
+            ),
           ) || null;
           if (!ownedHost) {
             cloudHostSecret = accounts.getPairedHostSecret(account.id, hostId);
@@ -811,62 +815,93 @@ export function createServer(options = {}) {
         }
         if (cloudHostSecret) {
           notified = 1;
+          const preReadySignals = [];
+          let activeSignalHandler = async (sig) => {
+            preReadySignals.push(sig);
+          };
+          room.onClientSignal = (sig) => {
+            Promise.resolve(activeSignalHandler(sig)).catch(() => {});
+          };
           (async () => {
             try {
-              const [
-                { createBridgeSession },
-                { CmRemotePlayClient },
-                { startSteamSession },
-                { RTCIceCandidate, RTCSessionDescription },
-              ] = await Promise.all([
-                import('../pc-bridge/bridge.mjs'),
-                import('../pc-bridge/steam/cm-remoteplay.mjs'),
-                import('../pc-bridge/steam/session.mjs'),
-                import('werift'),
-              ]);
-              const cmClient = new CmRemotePlayClient();
-              await cmClient.connect();
-              cmClient.registerStatusUpdate({
-                steamId: cloudHostSecret.steamId,
-                deviceId: cloudHostSecret.deviceId,
-              });
               const emitToBrowser = (type, payload) => {
                 const msg = { from: 'host', type, payload };
                 pushRoomSignal(room.queue, msg, maxRoomQueue);
                 for (const r of room.client) sendSse(r, 'signal', msg);
               };
-              const bridge = createBridgeSession({
-                hostName: cloudHostSecret.name,
-                mode,
-                quality,
-                viewport,
-                bitrateMode,
-                experimentalVideoCodec,
-                enableMicrophone,
-                gameId,
-                authEntry: {
-                  clientId: cloudHostSecret.deviceId,
+
+              let bridge;
+              let RTCIceCandidateCtor;
+              let RTCSessionDescCtor;
+              if (typeof options.createCloudBridge === 'function') {
+                const custom = await options.createCloudBridge({
+                  cloudHostSecret,
+                  mode,
+                  quality,
+                  viewport,
+                  bitrateMode,
+                  experimentalVideoCodec,
+                  enableMicrophone,
+                  gameId,
+                  emitToBrowser,
+                  room,
+                });
+                bridge = custom.bridge;
+                RTCIceCandidateCtor = custom.RTCIceCandidate || globalThis.RTCIceCandidate;
+                RTCSessionDescCtor = custom.RTCSessionDescription || globalThis.RTCSessionDescription;
+              } else {
+                const [
+                  { createBridgeSession },
+                  { CmRemotePlayClient },
+                  { startSteamSession },
+                  { RTCIceCandidate, RTCSessionDescription },
+                ] = await Promise.all([
+                  import('../pc-bridge/bridge.mjs'),
+                  import('../pc-bridge/steam/cm-remoteplay.mjs'),
+                  import('../pc-bridge/steam/session.mjs'),
+                  import('werift'),
+                ]);
+                RTCIceCandidateCtor = RTCIceCandidate;
+                RTCSessionDescCtor = RTCSessionDescription;
+                const cmClient = new CmRemotePlayClient();
+                await cmClient.connect();
+                cmClient.registerStatusUpdate({
                   steamId: cloudHostSecret.steamId,
-                  secretKeyHex: cloudHostSecret.secretKeyHex,
-                },
-                discoverHost: async () => ({
-                  hostname: cloudHostSecret.name,
-                  address: 'cloud',
-                  client_id: cloudHostSecret.hostClientId,
-                  steamId: cloudHostSecret.steamId,
-                }),
-                startSteamSessionFn: (opts) => startSteamSession({
-                  ...opts,
-                  cmClient,
-                  steamId: cloudHostSecret.steamId,
-                  clientId: cloudHostSecret.deviceId,
-                  secretKey: Buffer.from(cloudHostSecret.secretKeyHex, 'hex'),
-                }),
-                onClosed: () => {
-                  room.onClientSignal = null;
-                  cmClient.close();
-                },
-              });
+                  deviceId: cloudHostSecret.deviceId,
+                });
+                bridge = createBridgeSession({
+                  hostName: cloudHostSecret.name,
+                  mode,
+                  quality,
+                  viewport,
+                  bitrateMode,
+                  experimentalVideoCodec,
+                  enableMicrophone,
+                  gameId,
+                  authEntry: {
+                    clientId: cloudHostSecret.deviceId,
+                    steamId: cloudHostSecret.steamId,
+                    secretKeyHex: cloudHostSecret.secretKeyHex,
+                  },
+                  discoverHost: async () => ({
+                    hostname: cloudHostSecret.name,
+                    address: 'cloud',
+                    client_id: cloudHostSecret.hostClientId,
+                    steamId: cloudHostSecret.steamId,
+                  }),
+                  startSteamSessionFn: (opts) => startSteamSession({
+                    ...opts,
+                    cmClient,
+                    steamId: cloudHostSecret.steamId,
+                    clientId: cloudHostSecret.deviceId,
+                    secretKey: Buffer.from(cloudHostSecret.secretKeyHex, 'hex'),
+                  }),
+                  onClosed: () => {
+                    room.onClientSignal = null;
+                    cmClient.close();
+                  },
+                });
+              }
 
               const pendingIce = [];
               let remoteSet = false;
@@ -874,29 +909,54 @@ export function createServer(options = {}) {
               const outIce = [];
               bridge.pc.onIceCandidate.subscribe((cand) => {
                 if (!cand) return;
-                const j = cand.toJSON();
+                const j = typeof cand.toJSON === 'function' ? cand.toJSON() : cand;
                 if (!answerSent) outIce.push(j);
                 else emitToBrowser('ice', j);
               });
 
-              room.onClientSignal = async ({ type, payload }) => {
+              const waitIceGatherFallback = (timeoutMs = 1000) => new Promise((resolve) => {
+                if (bridge.pc.iceGatheringState === 'complete') {
+                  resolve();
+                  return;
+                }
+                let done = false;
+                const finish = () => {
+                  if (done) return;
+                  done = true;
+                  clearTimeout(timer);
+                  resolve();
+                };
+                const timer = setTimeout(finish, timeoutMs);
+                if (typeof timer.unref === 'function') timer.unref();
+                bridge.pc.iceGatheringStateChange?.subscribe((st) => {
+                  if (st === 'complete') finish();
+                });
+              });
+
+              const handleSignal = async ({ type, payload }) => {
                 if (type === 'offer' && payload) {
-                  await bridge.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp, payload.type));
+                  await bridge.pc.setRemoteDescription(new RTCSessionDescCtor(payload.sdp, payload.type));
                   remoteSet = true;
                   while (pendingIce.length > 0) {
-                    await bridge.pc.addIceCandidate(new RTCIceCandidate(pendingIce.shift())).catch(() => {});
+                    await bridge.pc.addIceCandidate(new RTCIceCandidateCtor(pendingIce.shift())).catch(() => {});
                   }
                   const ans = await bridge.pc.createAnswer();
                   await bridge.pc.setLocalDescription(ans);
+                  await waitIceGatherFallback(1000);
                   const local = bridge.pc.localDescription || ans;
                   emitToBrowser('answer', { type: local.type, sdp: local.sdp });
                   answerSent = true;
                   while (outIce.length > 0) emitToBrowser('ice', outIce.shift());
                 } else if (type === 'ice' && payload?.candidate) {
                   if (!remoteSet) pendingIce.push(payload);
-                  else await bridge.pc.addIceCandidate(new RTCIceCandidate(payload)).catch(() => {});
+                  else await bridge.pc.addIceCandidate(new RTCIceCandidateCtor(payload)).catch(() => {});
                 }
               };
+
+              activeSignalHandler = handleSignal;
+              while (preReadySignals.length > 0) {
+                await handleSignal(preReadySignals.shift());
+              }
             } catch (err) {
               const msg = { from: 'host', type: 'pin_error', payload: { error: err?.message || 'Bulut akış başlatılamadı' } };
               pushRoomSignal(room.queue, msg, maxRoomQueue);

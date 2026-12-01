@@ -15,6 +15,7 @@ const {
   MAX_ROOMS,
   MAX_ROOM_QUEUE,
 } = await import('../../server/index.mjs');
+const { createAccountBook } = await import('../../server/accounts.mjs');
 import {
   DEFAULT_ICE_SERVERS,
   USER_KEY_REGEX,
@@ -28,11 +29,11 @@ const SERVER_PATH = path.resolve(__dirname, '../../server/index.mjs');
 /**
  * Open a streaming SSE connection and parse events incrementally.
  */
-async function openSse(url) {
+async function openSse(url, headers = {}) {
   const ac = new AbortController();
   const res = await fetch(url, {
     signal: ac.signal,
-    headers: { Accept: 'text/event-stream' },
+    headers: { Accept: 'text/event-stream', ...headers },
   });
   assert.equal(res.status, 200);
   assert.ok(res.body, 'SSE response should have a readable body');
@@ -399,5 +400,112 @@ test('bridge parseArgs, resolveUserKey, and multi-STUN configuration', async () 
     if (prevEnvUser === undefined) delete process.env.STEAMLINK_USER;
     else process.env.STEAMLINK_USER = prevEnvUser;
     await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('cloud session/start buffers early offer and ICE while bridge async init is pending', async () => {
+  const accounts = createAccountBook();
+  const anon = accounts.createAnonSession();
+  const hostId = 'cloud-123456';
+  accounts.addPairedHost(anon.accountId, {
+    hostId,
+    name: 'Cloud Gaming PC',
+    steamId: '76561198000001234',
+    hostClientId: '123456',
+    deviceId: '987654',
+    secretKeyHex: '11'.repeat(32),
+  });
+
+  const eventsObserved = [];
+  const fakePc = {
+    iceGatheringState: 'complete',
+    onIceCandidate: {
+      subscribe: (cb) => { fakePc._onIce = cb; },
+    },
+    async setRemoteDescription(desc) {
+      eventsObserved.push(['setRemoteDescription', desc.type, desc.sdp]);
+    },
+    async addIceCandidate(cand) {
+      eventsObserved.push(['addIceCandidate', cand.candidate]);
+    },
+    async createAnswer() {
+      return { type: 'answer', sdp: 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n' };
+    },
+    async setLocalDescription(ans) {
+      this.localDescription = ans;
+      queueMicrotask(() => {
+        fakePc._onIce?.({ toJSON: () => ({ candidate: 'candidate:1 1 udp 1 127.0.0.1 9999 typ host', sdpMid: '0' }) });
+      });
+    },
+  };
+
+  const srv = await startTestServer({
+    accounts,
+    createCloudBridge: async () => {
+      await new Promise((r) => setTimeout(r, 150));
+      return {
+        bridge: { pc: fakePc },
+        RTCSessionDescription: class {
+          constructor(sdp, type) { this.sdp = sdp; this.type = type; }
+        },
+        RTCIceCandidate: class {
+          constructor(c) { Object.assign(this, c); }
+        },
+      };
+    },
+  });
+
+  const headers = { Authorization: `Bearer ${anon.token}` };
+  let clientSse = null;
+  try {
+    const roomId = 'cloud-race-room';
+    clientSse = await openSse(`${srv.baseUrl}/api/room/events?roomId=${roomId}&role=client`, headers);
+    await clientSse.nextEvent((e) => e.event === 'ready');
+
+    const startRes = await fetch(`${srv.baseUrl}/api/session/start`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hostId, roomId, mode: 'stream' }),
+    });
+    assert.equal(startRes.status, 200);
+    assert.deepEqual(await startRes.json(), { ok: true, notified: 1 });
+
+    // Send early ICE and offer BEFORE 150ms createCloudBridge finishes
+    const iceRes = await fetch(`${srv.baseUrl}/api/room/signal`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId,
+        from: 'client',
+        type: 'ice',
+        payload: { candidate: 'candidate:client 1 udp 1 10.0.0.2 5000 typ host' },
+      }),
+    });
+    assert.equal(iceRes.status, 200);
+
+    const offerRes = await fetch(`${srv.baseUrl}/api/room/signal`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId,
+        from: 'client',
+        type: 'offer',
+        payload: { type: 'offer', sdp: 'v=0\r\noffer' },
+      }),
+    });
+    assert.equal(offerRes.status, 200);
+
+    const ansEv = await clientSse.nextEvent((e) => e.event === 'signal' && e.data?.type === 'answer');
+    assert.equal(ansEv.data.payload.type, 'answer');
+    const hostIceEv = await clientSse.nextEvent((e) => e.event === 'signal' && e.data?.type === 'ice');
+    assert.match(hostIceEv.data.payload.candidate, /127\.0\.0\.1 9999/);
+
+    assert.deepEqual(eventsObserved, [
+      ['setRemoteDescription', 'offer', 'v=0\r\noffer'],
+      ['addIceCandidate', 'candidate:client 1 udp 1 10.0.0.2 5000 typ host'],
+    ]);
+  } finally {
+    await clientSse?.close();
+    await srv.close();
   }
 });
