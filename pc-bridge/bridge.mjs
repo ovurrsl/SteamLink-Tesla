@@ -945,6 +945,7 @@ let gamesReadAt = 0;
 async function sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice = null, bridgeToken = null, claimCode = null }) {
   const host = await discoverLocalSteam({ timeoutMs: 1200 }).catch(() => null);
   const steamFound = Boolean(host);
+  const hostAuth = host ? await getHostAuth(host).catch(() => null) : null;
   if (Date.now() - gamesReadAt > 60_000) {
     try { cachedGames = discoverInstalledGames(); } catch { cachedGames = []; }
     gamesReadAt = Date.now();
@@ -958,6 +959,7 @@ async function sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice = null,
         hostId,
         bridgeToken,
         claimCode,
+        steamId: hostAuth?.steamId || null,
         name: host?.hostname || hostName,
         steamFound,
         games: cachedGames,

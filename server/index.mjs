@@ -364,6 +364,68 @@ export function createServer(options = {}) {
     requestUrl = url;
     const p = url.pathname;
 
+    if (p === '/api/auth/steam/start' && req.method === 'GET') {
+      const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()
+        || (/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(String(req.headers.host || '')) ? 'http' : 'https');
+      const origin = `${proto}://${req.headers.host || 'localhost'}`;
+      const openidParams = new URLSearchParams({
+        'openid.ns': 'http://specs.openid.net/auth/2.0',
+        'openid.mode': 'checkid_setup',
+        'openid.return_to': `${origin}/api/auth/steam/callback`,
+        'openid.realm': origin,
+        'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
+        'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select',
+      });
+      res.writeHead(302, { Location: `https://steamcommunity.com/openid/login?${openidParams.toString()}` });
+      return res.end();
+    }
+
+    if (p === '/api/auth/steam/callback' && req.method === 'GET') {
+      try {
+        const mode = url.searchParams.get('openid.mode');
+        const claimed = url.searchParams.get('openid.claimed_id') || '';
+        const match = /^https?:\/\/steamcommunity\.com\/openid\/id\/(7656119\d{10})$/.exec(claimed);
+        if (mode !== 'id_res' || !match) {
+          res.writeHead(302, { Location: '/?steam_error=cancelled' });
+          return res.end();
+        }
+        const steamId = match[1];
+        let valid = false;
+        if (typeof options.verifySteamOpenId === 'function') {
+          valid = await options.verifySteamOpenId(url.searchParams);
+        } else {
+          const verifyParams = new URLSearchParams();
+          for (const [k, v] of url.searchParams.entries()) {
+            if (k.startsWith('openid.')) verifyParams.set(k, v);
+          }
+          verifyParams.set('openid.mode', 'check_authentication');
+          const vr = await fetch('https://steamcommunity.com/openid/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: verifyParams.toString(),
+          });
+          const text = await vr.text();
+          valid = /is_valid\s*:\s*true/i.test(text);
+        }
+        if (!valid) {
+          res.writeHead(302, { Location: '/?steam_error=invalid' });
+          return res.end();
+        }
+        const login = accounts.loginWithSteam(steamId);
+        if (!login.ok) {
+          res.writeHead(302, { Location: '/?steam_error=account' });
+          return res.end();
+        }
+        res.writeHead(302, {
+          Location: `/?steam_token=${encodeURIComponent(login.token)}&steam_user=${encodeURIComponent(login.username)}`,
+        });
+        return res.end();
+      } catch {
+        res.writeHead(302, { Location: '/?steam_error=network' });
+        return res.end();
+      }
+    }
+
     if (p === '/api/account/register' && req.method === 'POST') {
       if (!allowAuth(req)) return sendJson(res, 429, { ok: false, error: 'Çok fazla deneme' });
       try {
@@ -441,6 +503,9 @@ export function createServer(options = {}) {
           claimCode: (typeof b.claimCode === 'string' && CLAIM_CODE_RE.test(b.claimCode.trim().toUpperCase()))
             ? b.claimCode.trim().toUpperCase()
             : (previous?.claimCode || null),
+          steamId: (typeof b.steamId === 'string' && /^7656119\d{10}$/.test(b.steamId.trim()))
+            ? b.steamId.trim()
+            : (previous?.steamId || null),
           ownerAccountId: previous?.ownerAccountId || null,
           compositeKey,
         });
@@ -463,7 +528,7 @@ export function createServer(options = {}) {
       const list = [];
       for (const h of hosts.values()) {
         const owned = account
-          ? h.ownerAccountId === account.id
+          ? (h.ownerAccountId === account.id || (account.steamId && h.steamId && h.steamId === account.steamId))
           : h.userKey === userKey && !h.bridgeTokenHash;
         if (owned && now - h.lastSeen < hostTtlMs) {
           list.push({
@@ -544,7 +609,9 @@ export function createServer(options = {}) {
         let compositeKey = userKey ? `${userKey}:${hostId}` : null;
         let ownedHost = null;
         if (account) {
-          ownedHost = [...hosts.values()].find((h) => h.hostId === hostId && h.ownerAccountId === account.id) || null;
+          ownedHost = [...hosts.values()].find((h) =>
+            h.hostId === hostId && (h.ownerAccountId === account.id || (account.steamId && h.steamId && h.steamId === account.steamId)),
+          ) || null;
           if (!ownedHost) return sendJson(res, 403, { ok: false, error: 'Bu bilgisayar hesabınıza ait değil' });
           compositeKey = ownedHost.compositeKey;
         }
@@ -717,7 +784,9 @@ export function createServer(options = {}) {
       const hostId = sanitizeId(url.searchParams.get('hostId'));
       if ((!account && !userKey) || !hostId) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
       const host = account
-        ? [...hosts.values()].find((h) => h.hostId === hostId && h.ownerAccountId === account.id)
+        ? [...hosts.values()].find((h) =>
+            h.hostId === hostId && (h.ownerAccountId === account.id || (account.steamId && h.steamId && h.steamId === account.steamId)),
+          )
         : hosts.get(`${userKey}:${hostId}`);
       if (!host || (userKey && host.userKey !== userKey && !account)) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
       return sendJson(res, 200, {

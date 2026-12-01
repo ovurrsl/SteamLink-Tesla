@@ -64,12 +64,29 @@ export function createAccountBook() {
       return { ok: true, status: 200, token, accountId: record.id, username: record.username };
     },
 
+    loginWithSteam(steamId) {
+      const sid = String(steamId || '').trim();
+      if (!/^7656119\d{10}$/.test(sid)) {
+        return { ok: false, status: 400, error: 'Geçersiz Steam ID' };
+      }
+      const key = `steam:${sid}`;
+      let record = accounts.get(key);
+      if (!record) {
+        seq += 1;
+        record = { id: `acct-${seq}`, username: `Steam_${sid.slice(-6)}`, steamId: sid };
+        accounts.set(key, record);
+      }
+      const token = crypto.randomBytes(32).toString('hex');
+      sessions.set(token, record.id);
+      return { ok: true, status: 200, token, accountId: record.id, username: record.username, steamId: sid };
+    },
+
     accountForToken(token) {
       if (typeof token !== 'string' || !BRIDGE_TOKEN_RE.test(token)) return null;
       const id = sessions.get(token);
       if (!id) return null;
       for (const record of accounts.values()) {
-        if (record.id === id) return { id: record.id, username: record.username };
+        if (record.id === id) return { id: record.id, username: record.username, steamId: record.steamId || null };
       }
       return null;
     },

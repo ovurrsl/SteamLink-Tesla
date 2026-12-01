@@ -2058,7 +2058,18 @@ function syncAllVendorDynamic() {
 applyVendorTheme().then((ok) => { if (ok) syncAllVendorDynamic(); }).catch(() => {});
 
 initUserKey();
-const pendingClaim = new URLSearchParams(location.search).get('claim');
+const urlParams = new URLSearchParams(location.search);
+const steamToken = urlParams.get('steam_token');
+if (steamToken) {
+  try {
+    localStorage.setItem('steamlink.accountToken', steamToken);
+    const su = urlParams.get('steam_user');
+    if (su) localStorage.setItem('steamlink.accountUser', su);
+  } catch {}
+  try { history.replaceState(null, '', location.pathname); } catch {}
+  void refreshHosts();
+}
+const pendingClaim = urlParams.get('claim');
 if (pendingClaim && accountToken()) void claimCurrentPc(pendingClaim);
 else if (pendingClaim) officialScreens?.navigate('computer-settings');
 

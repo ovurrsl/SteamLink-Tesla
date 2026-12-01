@@ -452,3 +452,58 @@ test('Real-world: SteamSession defaults to DualSense (054C:0CE6) and handles rel
   assert.equal(nack.body.readUInt16LE(4), 0); // contiguous = 0
   assert.equal(nack.body[6] & 0b11, 0b10); // bit 0 (pid 1) missing, bit 1 (pid 2) received
 });
+
+test('Steam OpenID login + steamId auto-lists matching home PC without claim code', async () => {
+  const { createServer } = await import('../../server/index.mjs');
+  const steamId = '76561198280598169';
+  const server = createServer({
+    verifySteamOpenId: async () => true,
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // 1. /api/auth/steam/start redirects to Steam OpenID
+    const startRes = await fetch(`${baseUrl}/api/auth/steam/start`, { redirect: 'manual' });
+    assert.equal(startRes.status, 302);
+    assert.ok(startRes.headers.get('location').startsWith('https://steamcommunity.com/openid/login?'));
+
+    // 2. Home PC registers heartbeat with its local steamId
+    const hbRes = await fetch(`${baseUrl}/api/host/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userKey: 'SL-TEST99',
+        hostId: 'home-pc-1',
+        bridgeToken: 'a'.repeat(32),
+        name: 'Z890',
+        steamFound: true,
+        steamId,
+      }),
+    });
+    assert.equal(hbRes.status, 200);
+
+    // 3. /api/auth/steam/callback verifies OpenID and redirects with steam_token
+    const cbRes = await fetch(
+      `${baseUrl}/api/auth/steam/callback?openid.mode=id_res&openid.claimed_id=${encodeURIComponent(`https://steamcommunity.com/openid/id/${steamId}`)}`,
+      { redirect: 'manual' },
+    );
+    assert.equal(cbRes.status, 302);
+    const loc = new URL(cbRes.headers.get('location'), baseUrl);
+    const token = loc.searchParams.get('steam_token');
+    assert.ok(token && token.length === 64);
+
+    // 4. /api/hosts automatically returns Z890 for the Steam-authenticated account
+    const hostsRes = await fetch(`${baseUrl}/api/hosts`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(hostsRes.status, 200);
+    const hostsJson = await hostsRes.json();
+    assert.equal(hostsJson.hosts.length, 1);
+    assert.equal(hostsJson.hosts[0].hostId, 'home-pc-1');
+    assert.equal(hostsJson.hosts[0].name, 'Z890');
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

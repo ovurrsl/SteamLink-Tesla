@@ -783,6 +783,7 @@ export function initOfficialScreens(bridgeApi) {
           <input type="password" id="qssAccPass" placeholder="parola" minlength="8" autocomplete="current-password" aria-label="Parola" />
           <button type="button" class="qss-btn" id="qssAccLogin">Giriş Yap</button>
           <button type="button" class="qss-btn" id="qssAccReg">Hesap Oluştur</button>
+          <button type="button" class="qss-btn primary" id="qssAccSteam">Steam ile Giriş Yap (QR)</button>
         </div>
         <div class="qss-bottom-row">
           <button type="button" class="qss-btn" id="qssCsRescan">Yeniden Tara</button>
@@ -819,6 +820,9 @@ export function initOfficialScreens(bridgeApi) {
         const p = bodyEl.querySelector('#qssAccPass')?.value || '';
         await bridgeApi?.submitAccount?.('/api/account/register', u, p);
         renderCurrent();
+      });
+      bodyEl.querySelector('#qssAccSteam')?.addEventListener('click', () => {
+        window.location.href = '/api/auth/steam/start';
       });
       bodyEl.querySelector('#qssBtnVh')?.addEventListener('click', () => navigate('virtualhere'));
       bodyEl.querySelector('#qssCsRescan')?.addEventListener('click', async () => {
