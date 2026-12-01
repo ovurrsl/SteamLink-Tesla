@@ -1,7 +1,6 @@
 import dgram from 'node:dgram';
 import crypto from 'node:crypto';
 import { TurnServer, stunBindingRequest } from './turn-server.mjs';
-import { listGlobalIpv6, listLocalIpv4, tryMapPorts } from './portmap.mjs';
 import { buildIceConfig } from './ice-config.mjs';
 import { MSG, attrValue, parseMessage, decodeXorAddress, ATTR } from './stun.mjs';
 
@@ -58,8 +57,8 @@ export async function startNatServices(options = {}) {
     }
   }
   const active = started;
-  const localIps = listLocalIpv4();
-  const ipv6 = listGlobalIpv6();
+  const localIps = [];
+  const ipv6 = [];
   let publicIp = options.publicIp || process.env.STEAMLINK_PUBLIC_IP || null;
   if (!publicIp && options.discoverPublicIp !== false) {
     try {
@@ -68,13 +67,7 @@ export async function startNatServices(options = {}) {
       publicIp = null;
     }
   }
-  let portMap = { ok: false, method: null, mappings: [], error: 'atlanadı' };
-  if (options.mapPorts !== false && process.env.STEAMLINK_NO_UPNP !== '1') {
-    portMap = await tryMapPorts([
-      { protocol: 'udp', internalPort: active.udpPort, externalPort: active.udpPort },
-      { protocol: 'tcp', internalPort: active.tcpPort, externalPort: active.tcpPort },
-    ], { timeoutMs: options.mapTimeoutMs ?? 1200, localAddress: localIps[0] });
-  }
+  const portMap = { ok: false, method: null, mappings: [], error: 'atlanadı' };
   const ice = buildIceConfig({
     publicIp,
     localIps,

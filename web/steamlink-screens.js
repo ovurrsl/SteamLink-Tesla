@@ -771,23 +771,13 @@ export function initOfficialScreens(bridgeApi) {
       bodyEl.innerHTML = `
         ${renderComputerCards(hosts, state.selectedHostId)}
         <div class="qss-inline-bar">
-          <span>Kullanıcı Kodu: <strong>${esc(state.userKey || 'Tanımlı Değil')}</strong></span>
-          <input type="text" id="qssUserKeyInput" value="${esc(state.userKey || '')}" placeholder="ör. SL-2RZAJ2" maxlength="48" aria-label="Kullanıcı Kodu" />
-          <button type="button" class="qss-btn" id="qssBtnBindKey">Bağlan</button>
-          <input type="text" id="qssClaimInput" placeholder="8 haneli PC kodu" maxlength="8" aria-label="8 haneli PC kodu" />
-          <button type="button" class="qss-btn" id="qssBtnClaim">Bu PC'yi Bağla</button>
-          <button type="button" class="qss-btn" id="qssBtnVh">VirtualHere Ayarları</button>
-        </div>
-        <div class="qss-inline-bar">
-          <input type="text" id="qssAccName" placeholder="hesap adı" maxlength="32" autocomplete="username" aria-label="Hesap adı" />
-          <input type="password" id="qssAccPass" placeholder="parola" minlength="8" autocomplete="current-password" aria-label="Parola" />
-          <button type="button" class="qss-btn" id="qssAccLogin">Giriş Yap</button>
-          <button type="button" class="qss-btn" id="qssAccReg">Hesap Oluştur</button>
           <button type="button" class="qss-btn primary" id="qssAccSteam">Steam ile Giriş Yap (QR)</button>
+          <button type="button" class="qss-btn" id="qssTeslaTheater">Tam Ekran (Tesla)</button>
+          <button type="button" class="qss-btn" id="qssBtnVh">VirtualHere Ayarları</button>
         </div>
         <div class="qss-bottom-row">
           <button type="button" class="qss-btn" id="qssCsRescan">Yeniden Tara</button>
-          <button type="button" class="qss-btn" id="qssCsOther">Diğer Bilgisayar</button>
+          <button type="button" class="qss-btn primary" id="qssCsOther">Diğer Bilgisayar (4 Haneli PIN)</button>
         </div>`;
       bodyEl.querySelectorAll('[data-select-host]').forEach((b) => {
         b.addEventListener('click', () => {
@@ -823,6 +813,9 @@ export function initOfficialScreens(bridgeApi) {
       });
       bodyEl.querySelector('#qssAccSteam')?.addEventListener('click', () => {
         window.location.href = '/api/auth/steam/start';
+      });
+      bodyEl.querySelector('#qssTeslaTheater')?.addEventListener('click', () => {
+        window.location.href = `https://www.youtube.com/redirect?q=${encodeURIComponent(window.location.origin)}`;
       });
       bodyEl.querySelector('#qssBtnVh')?.addEventListener('click', () => navigate('virtualhere'));
       bodyEl.querySelector('#qssCsRescan')?.addEventListener('click', async () => {

@@ -130,6 +130,16 @@ export function createAccountBook(opts = {}) {
       return { ok: true, status: 200, token, accountId: record.id, username: record.username };
     },
 
+    createAnonSession() {
+      seq += 1;
+      const record = { id: `anon-${seq}`, username: `Tesla_${seq}`, steamId: null, anon: true };
+      accounts.set(`anon:${record.id}`, record);
+      const token = crypto.randomBytes(32).toString('hex');
+      sessions.set(token, record.id);
+      persist();
+      return { ok: true, status: 200, token, accountId: record.id, username: record.username };
+    },
+
     loginWithSteam(steamId) {
       const sid = String(steamId || '').trim();
       if (!/^7656119\d{10}$/.test(sid)) {
@@ -210,7 +220,7 @@ export function createAccountBook(opts = {}) {
       const id = sessions.get(token);
       if (!id) return null;
       for (const record of accounts.values()) {
-        if (record.id === id) return { id: record.id, username: record.username, steamId: record.steamId || null };
+        if (record.id === id) return { id: record.id, username: record.username, steamId: record.steamId || null, anon: Boolean(record.anon) };
       }
       return null;
     },

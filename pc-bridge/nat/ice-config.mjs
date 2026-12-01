@@ -1,5 +1,3 @@
-import { manualForwardSteps } from './portmap.mjs';
-
 export function buildIceConfig({
   publicIp = null,
   localIps = [],
@@ -35,11 +33,7 @@ export function buildIceConfig({
       });
     }
   }
-  const manual = manualForwardSteps({
-    udpPort: portMap?.ok ? null : turn?.udpPort,
-    tcpPort: portMap?.ok ? null : turn?.tcpPort,
-    publicIp,
-  });
+  const manual = [];
   if (portMap?.ok) {
     manual.unshift(`UPnP ile ${portMap.mappings?.length || 0} port yönlendirildi (${portMap.method}).`);
   }

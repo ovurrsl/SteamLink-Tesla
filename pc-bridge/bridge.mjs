@@ -15,6 +15,7 @@ import {
   RTCIceCandidate,
   RTCPeerConnection,
   RTCRtpCodecParameters,
+  RTCRtpHeaderExtensionParameters,
   RTCSessionDescription,
   useAbsSendTime,
   useFIR,
@@ -33,14 +34,16 @@ import { DEFAULT_AUTH_PATH, getHostAuth, pairDevice, removeHostAuth } from './st
 import { ERemoteDeviceStreamingResult, EStreamVideoCodec } from './steam/proto.mjs';
 import { startSteamSession, streamingResultToTurkish } from './steam/session.mjs';
 import { createStreamLease } from './stream-lease.mjs';
-import { createDeviceLock, sanitizeDeviceKey } from './device-lock.mjs';
 import { createLogger } from './logger.mjs';
-import { listenStatus } from './status-server.mjs';
 import { startNatServices } from './nat/index.mjs';
 import { nextBitrateKbps, viewportToStreamSize } from '../web/stream-prefs.js';
 import { decodeGamepadBinary } from '../web/gamepad-map.js';
-import { discoverInstalledGames } from './steam/library.mjs';
-import { claimLink, loadOwnerIdentity } from './owner.mjs';
+
+function sanitizeDeviceKey(value) {
+  if (typeof value !== 'string') return null;
+  const clean = value.trim().replace(/[^a-zA-Z0-9._-]/g, '');
+  return clean.length >= 6 && clean.length <= 64 ? clean : null;
+}
 
 export const DEFAULT_SERVER_URL = 'https://breezy-dodgerblue-rabbit-18.hostingersite.com';
 export const DEFAULT_ICE_SERVERS = [
@@ -115,7 +118,14 @@ export function createRtcPeerConnection(options = {}) {
       ],
     },
     headerExtensions: {
-      video: [useTransportWideCC(), useAbsSendTime()],
+      video: [
+        useTransportWideCC(),
+        useAbsSendTime(),
+        new RTCRtpHeaderExtensionParameters({
+          uri: 'http://www.webrtc.org/experiments/rtp-hdrext/playout-delay',
+          id: 5,
+        }),
+      ],
     },
   });
 }
@@ -327,6 +337,16 @@ export function createBridgeSession(options = {}) {
     lastVideoTs = ts;
 
     const packets = h264Packetizer.packetizeFrame(frameData, { timestamp: ts });
+    const playoutExt = videoSender.headerExtensions?.find?.((e) =>
+      String(e?.uri || '').includes('playout-delay'),
+    );
+    if (playoutExt?.id && packets.length > 0) {
+      const zeroDelay = Buffer.from([0x00, 0x00, 0x00]);
+      for (const pkt of packets) {
+        if (!pkt.header.extensions) pkt.header.extensions = [];
+        pkt.header.extensions.push({ id: playoutExt.id, payload: zeroDelay });
+      }
+    }
     rtpPacer.enqueue(packets, (pkt) => videoTrack.writeRtp(pkt), {
       targetBitrateKbps: steamSession?.maxBitrateKbps || qualityCfg.maxBitrateKbps,
     });
@@ -557,7 +577,7 @@ export function createBridgeSession(options = {}) {
       return;
     }
 
-    const hostAuth = await getHostAuth(host, authFilePath);
+    const hostAuth = options.authEntry || (await getHostAuth(host, authFilePath));
     if (cleanedUp) return;
 
     if (mode === 'pair' || !hostAuth?.secretKeyHex) {
@@ -939,17 +959,10 @@ export function resolveUserKey(argv = process.argv.slice(2), keyFilePath) {
   return generated;
 }
 
-let cachedGames = [];
-let gamesReadAt = 0;
-
 async function sendHeartbeat({ serverUrl, userKey, hostId, hostName, ice = null, bridgeToken = null, claimCode = null }) {
   const host = await discoverLocalSteam({ timeoutMs: 1200 }).catch(() => null);
   const steamFound = Boolean(host);
   const hostAuth = host ? await getHostAuth(host).catch(() => null) : null;
-  if (Date.now() - gamesReadAt > 60_000) {
-    try { cachedGames = discoverInstalledGames(); } catch { cachedGames = []; }
-    gamesReadAt = Date.now();
-  }
   try {
     await fetch(`${serverUrl}/api/host/heartbeat`, {
       method: 'POST',
@@ -1017,13 +1030,8 @@ const streamLease = createStreamLease();
 let bridgeIceServers = DEFAULT_ICE_SERVERS;
 let publishedIce = null;
 let natHandle = null;
-let approvalPin = null;
 let bridgeLogger = null;
 let lastSteamHost = null;
-const deviceLock = createDeviceLock({
-  filePath: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.approved-devices.json'),
-});
-
 let activeBridgeToken = null;
 
 async function postRoomSignal(serverUrl, roomId, type, payload) {
@@ -1086,15 +1094,6 @@ export async function handleSession(roomId, sessionOpts = {}) {
     };
   }
 
-  let approved = !deviceKey || deviceLock.isApproved(deviceKey);
-  if (deviceKey && !approved) {
-    approvalPin = deviceLock.begin(deviceKey);
-    const line = `[cihaz] Yeni tarayıcı. PC'de PIN: ${approvalPin} (anahtar ${deviceKey})`;
-    console.log(line);
-    bridgeLogger?.warn(line);
-    await postRoomSignal(serverUrl, roomId, 'device_required', { deviceKey });
-  }
-
   const pendingLocalIce = [];
   let answerSent = false;
   const sendLocalIce = async (candJson) => {
@@ -1117,8 +1116,6 @@ export async function handleSession(roomId, sessionOpts = {}) {
 
   const pendingRemoteIce = [];
   let remoteDescSet = false;
-  let stashedOffer = null;
-
   const waitIceGatherFallback = (timeoutMs = 1500) => new Promise((resolve) => {
     if (bridge.pc.iceGatheringState === 'complete') {
       resolve();
@@ -1148,7 +1145,6 @@ export async function handleSession(roomId, sessionOpts = {}) {
     }
     const answer = await bridge.pc.createAnswer();
     await bridge.pc.setLocalDescription(answer);
-    // P1-7: Non-trickle fallback — wait up to 1500ms so initial ICE candidates are embedded inside localDescription SDP
     await waitIceGatherFallback(1500);
     const localAnswer = bridge.pc.localDescription || answer;
     await postRoomSignal(serverUrl, roomId, 'answer', { type: localAnswer.type, sdp: localAnswer.sdp });
@@ -1160,27 +1156,7 @@ export async function handleSession(roomId, sessionOpts = {}) {
   };
 
   const onSignal = async (msg) => {
-    if (msg.type === 'device_pin') {
-      if (deviceKey && deviceLock.submit(deviceKey, msg.payload?.pin)) {
-        approved = true;
-        approvalPin = null;
-        console.log('[cihaz] Tarayıcı onaylandı');
-        await postRoomSignal(serverUrl, roomId, 'device_ok', {});
-        if (stashedOffer) {
-          const offer = stashedOffer;
-          stashedOffer = null;
-          await applyOffer(offer);
-        }
-      } else {
-        await postRoomSignal(serverUrl, roomId, 'device_denied', {});
-      }
-      return;
-    }
     if (msg.type === 'offer' && msg.payload) {
-      if (!approved) {
-        stashedOffer = msg;
-        return;
-      }
       await applyOffer(msg);
       return;
     }
@@ -1231,17 +1207,12 @@ async function main() {
   const argv = process.argv.slice(2);
   const { serverUrl, authFilePath, userKeyFilePath } = parseArgs(argv);
   const userKey = resolveUserKey(argv, userKeyFilePath);
-  const owner = loadOwnerIdentity(path.dirname(fileURLToPath(import.meta.url)));
-  activeBridgeToken = owner.bridgeToken;
   const hostName = os.hostname();
   const hostId = crypto.createHash('sha256').update(hostName).digest('hex').slice(0, 16);
 
   bridgeLogger = createLogger(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'logs', 'bridge.log'));
-  console.log('SteamLink-Tesla PC Köprüsü v0.6');
+  console.log('SteamLink-Tesla Köprüsü');
   console.log(`PC: ${hostName} (${hostId}) | Sunucu: ${serverUrl}`);
-  console.log(`Kullanıcı Kodu: ${userKey}`);
-  console.log(`Bu PC'yi hesabınıza bağlama kodu: ${owner.claimCode}`);
-  console.log(`Bağlantı adresi: ${claimLink(serverUrl, owner.claimCode)}`);
   bridgeLogger.info(`Köprü açıldı ${hostName} ${userKey}`);
 
   try {
@@ -1262,26 +1233,8 @@ async function main() {
     bridgeLogger.error(`TURN başlatılamadı: ${err.message}`);
   }
 
-  try {
-    const status = await listenStatus(() => ({
-      steamFound: Boolean(lastSteamHost),
-      stream: streamLease.current()?.roomId || null,
-      turnUdp: natHandle?.turn?.udpPort ?? null,
-      turnTcp: natHandle?.turn?.tcpPort ?? null,
-      portMapOk: Boolean(natHandle?.portMap?.ok),
-      publicIp: natHandle?.publicIp || null,
-      approvalPin,
-      claimCode: owner.claimCode,
-      claimUrl: claimLink(serverUrl, owner.claimCode),
-      logs: bridgeLogger?.tail() || [],
-    }), Number(process.env.STEAMLINK_STATUS_PORT || 47989));
-    console.log(`Yerel durum: http://127.0.0.1:${status.port}/`);
-  } catch (err) {
-    console.error('[durum] sayfa açılamadı:', err.message);
-  }
-
   const host = await sendHeartbeat({
-    serverUrl, userKey, hostId, hostName, ice: publishedIce, bridgeToken: owner.bridgeToken, claimCode: owner.claimCode,
+    serverUrl, userKey, hostId, hostName, ice: publishedIce,
   });
   lastSteamHost = host;
   console.log(
@@ -1290,7 +1243,7 @@ async function main() {
 
   const hbTimer = setInterval(() => {
     void sendHeartbeat({
-      serverUrl, userKey, hostId, hostName, ice: publishedIce, bridgeToken: owner.bridgeToken, claimCode: owner.claimCode,
+      serverUrl, userKey, hostId, hostName, ice: publishedIce,
     }).then((found) => {
       lastSteamHost = found;
     });
@@ -1305,7 +1258,7 @@ async function main() {
   });
 
   await listenSse(
-    `${serverUrl}/api/host/events?bridgeToken=${owner.bridgeToken}&hostId=${hostId}`,
+    `${serverUrl}/api/host/events?u=${encodeURIComponent(userKey)}&hostId=${hostId}`,
     (ev, data) => {
       if (ev === 'session_start' && data?.roomId) {
         void handleSession(data.roomId, {

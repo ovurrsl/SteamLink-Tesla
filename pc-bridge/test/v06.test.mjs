@@ -1,18 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { createStreamLease } from '../stream-lease.mjs';
-import { createDeviceLock } from '../device-lock.mjs';
 import { viewportToStreamSize, nextBitrateKbps } from '../../web/stream-prefs.js';
 import { detectControllerKind, normalizeGamepad } from '../../web/gamepad-map.js';
 import { packDualSenseReport, packDs4Report } from '../input/hid-reports.mjs';
-import { parseAppManifest, listInstalledGames } from '../steam/library.mjs';
-import { buildMagicPacket, parseMac } from '../wol.mjs';
 import { buildIceConfig } from '../nat/ice-config.mjs';
-import { encodeNatPmpMapping, parseNatPmpMapping, parseSsdpLocation, findWanControl } from '../nat/portmap.mjs';
 import { TurnServer } from '../nat/turn-server.mjs';
 import {
   ATTR,
@@ -44,17 +37,6 @@ test('stream lease hands over and ignores stale release', () => {
   const pairing = lease.claim({ deviceKey: 'other', roomId: 'p', mode: 'pair' });
   assert.equal(pairing.ignored, true);
   assert.equal(lease.isCurrent(again.generation), true);
-});
-
-test('device lock remembers an approved browser', () => {
-  const lock = createDeviceLock();
-  assert.equal(lock.isApproved('dev-abc123'), false);
-  const pin = lock.begin('dev-abc123', 1_000);
-  assert.match(pin, /^\d{4}$/);
-  assert.equal(lock.submit('dev-abc123', '0000', 1_100), false);
-  assert.equal(lock.submit('dev-abc123', pin, 1_100), true);
-  assert.equal(lock.isApproved('dev-abc123'), true);
-  assert.equal(lock.submit('dev-abc123', pin, 1_200), false);
 });
 
 test('viewport sizes and bitrate steps', () => {
@@ -106,28 +88,6 @@ test('DualSense and DS4 reports set Cross and touchpad', () => {
   assert.equal(ds4[7] & 0x02, 0x02);
 });
 
-test('installed game manifests parse', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'steamlib-'));
-  const apps = path.join(dir, 'steamapps');
-  fs.mkdirSync(apps);
-  fs.writeFileSync(path.join(apps, 'appmanifest_570.acf'), `"AppState"\n{\n"appid" "570"\n"name" "Örnek Oyun"\n}\n`);
-  fs.writeFileSync(path.join(dir, 'steamapps', 'libraryfolders.vdf'), `"libraryfolders"\n{\n"0"\n{\n"path" "${dir.replace(/\\/g, '\\\\')}"\n}\n}\n`);
-  const one = parseAppManifest(fs.readFileSync(path.join(apps, 'appmanifest_570.acf'), 'utf8'));
-  assert.equal(one.appid, '570');
-  const games = listInstalledGames(dir);
-  assert.equal(games.length, 1);
-  assert.equal(games[0].name, 'Örnek Oyun');
-});
-
-test('wake packet is 102 bytes with the MAC repeated', () => {
-  const mac = parseMac('01-23-45-67-89-ab');
-  const packet = buildMagicPacket(mac);
-  assert.equal(packet.length, 102);
-  assert.equal(packet.subarray(0, 6).every((b) => b === 0xff), true);
-  assert.equal(packet.subarray(6, 12).equals(mac), true);
-  assert.equal(packet.subarray(96, 102).equals(mac), true);
-});
-
 test('ice config adds TURN for the browser and loopback for the bridge', () => {
   const ice = buildIceConfig({
     publicIp: '203.0.113.8',
@@ -140,22 +100,6 @@ test('ice config adds TURN for the browser and loopback for the bridge', () => {
   assert.ok(turn.urls.some((url) => url.startsWith('turn:203.0.113.8:3478')));
   assert.equal(ice.bridgeIceServers.at(-1).urls[0], 'turn:127.0.0.1:3478?transport=udp');
   assert.equal(ice.nat.portMapOk, false);
-  assert.ok(ice.nat.manual.length > 0);
-});
-
-test('port-map helpers read SSDP and NAT-PMP bytes', () => {
-  const encoded = encodeNatPmpMapping({ protocol: 'udp', internalPort: 3478, externalPort: 3478, lifetime: 60 });
-  assert.equal(encoded[1], 1);
-  assert.equal(encoded.readUInt16BE(4), 3478);
-  const response = Buffer.alloc(16);
-  response[0] = 0;
-  response[1] = 129;
-  response.writeUInt16BE(3478, 8);
-  response.writeUInt16BE(40000, 10);
-  assert.equal(parseNatPmpMapping(response).externalPort, 40000);
-  assert.equal(parseSsdpLocation('HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.1/rootDesc.xml\r\n\r\n'), 'http://192.168.1.1/rootDesc.xml');
-  const control = findWanControl('<service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl/IPConn</controlURL></service>', 'http://192.168.1.1/rootDesc.xml');
-  assert.equal(control.controlUrl, 'http://192.168.1.1/ctl/IPConn');
 });
 
 

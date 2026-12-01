@@ -438,8 +438,19 @@ export function createServer(options = {}) {
     }
 
     if (p === '/api/auth/me' && req.method === 'GET') {
-      const account = accountFrom(req);
-      if (!account) return sendJson(res, 200, { ok: false, user: null });
+      let account = accountFrom(req);
+      if (!account) {
+        const anon = accounts.createAnonSession();
+        const sec = isSecureReq(req) ? '; Secure' : '';
+        res.writeHead(200, {
+          'Set-Cookie': `sl_session=${encodeURIComponent(anon.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${sec}`,
+          'Content-Type': 'application/json; charset=utf-8',
+        });
+        return res.end(JSON.stringify({
+          ok: true,
+          user: { id: anon.accountId, username: anon.username, steamId: null, anon: true },
+        }));
+      }
       return sendJson(res, 200, { ok: true, user: account });
     }
 
@@ -622,7 +633,7 @@ export function createServer(options = {}) {
       const list = [];
       for (const h of hosts.values()) {
         const owned = account
-          ? (h.ownerAccountId === account.id || (account.steamId && h.steamId && h.steamId === account.steamId))
+          ? (h.ownerAccountId === account.id || (account.steamId && h.steamId && h.steamId === account.steamId) || (account.anon && userKey && h.userKey === userKey && !h.bridgeTokenHash))
           : h.userKey === userKey && !h.bridgeTokenHash;
         if (owned && now - h.lastSeen < hostTtlMs) {
           list.push({
@@ -801,10 +812,16 @@ export function createServer(options = {}) {
           notified = 1;
           (async () => {
             try {
-              const [{ createPeerSession }, { CmRemotePlayClient }, { startSteamSession }] = await Promise.all([
+              const [
+                { createBridgeSession },
+                { CmRemotePlayClient },
+                { startSteamSession },
+                { RTCIceCandidate, RTCSessionDescription },
+              ] = await Promise.all([
                 import('../pc-bridge/bridge.mjs'),
                 import('../pc-bridge/steam/cm-remoteplay.mjs'),
                 import('../pc-bridge/steam/session.mjs'),
+                import('werift'),
               ]);
               const cmClient = new CmRemotePlayClient();
               await cmClient.connect();
@@ -817,15 +834,8 @@ export function createServer(options = {}) {
                 pushRoomSignal(room.queue, msg, maxRoomQueue);
                 for (const r of room.client) sendSse(r, 'signal', msg);
               };
-              const peer = createPeerSession({
-                roomId,
+              const bridge = createBridgeSession({
                 hostName: cloudHostSecret.name,
-                host: {
-                  hostname: cloudHostSecret.name,
-                  address: 'cloud',
-                  client_id: cloudHostSecret.hostClientId,
-                  steamId: cloudHostSecret.steamId,
-                },
                 mode,
                 quality,
                 viewport,
@@ -833,20 +843,59 @@ export function createServer(options = {}) {
                 experimentalVideoCodec,
                 enableMicrophone,
                 gameId,
-                sendSignal: emitToBrowser,
-                startSteamSession: (opts) => startSteamSession({
+                authEntry: {
+                  clientId: cloudHostSecret.deviceId,
+                  steamId: cloudHostSecret.steamId,
+                  secretKeyHex: cloudHostSecret.secretKeyHex,
+                },
+                discoverHost: async () => ({
+                  hostname: cloudHostSecret.name,
+                  address: 'cloud',
+                  client_id: cloudHostSecret.hostClientId,
+                  steamId: cloudHostSecret.steamId,
+                }),
+                startSteamSessionFn: (opts) => startSteamSession({
                   ...opts,
                   cmClient,
                   steamId: cloudHostSecret.steamId,
                   clientId: cloudHostSecret.deviceId,
                   secretKey: Buffer.from(cloudHostSecret.secretKeyHex, 'hex'),
                 }),
-                onClose: () => {
+                onClosed: () => {
                   room.onClientSignal = null;
                   cmClient.close();
                 },
               });
-              room.onClientSignal = ({ type, payload }) => peer.handleSignal(type, payload);
+
+              const pendingIce = [];
+              let remoteSet = false;
+              let answerSent = false;
+              const outIce = [];
+              bridge.pc.onIceCandidate.subscribe((cand) => {
+                if (!cand) return;
+                const j = cand.toJSON();
+                if (!answerSent) outIce.push(j);
+                else emitToBrowser('ice', j);
+              });
+
+              room.onClientSignal = async ({ type, payload }) => {
+                if (type === 'offer' && payload) {
+                  await bridge.pc.setRemoteDescription(new RTCSessionDescription(payload.sdp, payload.type));
+                  remoteSet = true;
+                  while (pendingIce.length > 0) {
+                    await bridge.pc.addIceCandidate(new RTCIceCandidate(pendingIce.shift())).catch(() => {});
+                  }
+                  const ans = await bridge.pc.createAnswer();
+                  await bridge.pc.setLocalDescription(ans);
+                  const local = bridge.pc.localDescription || ans;
+                  emitToBrowser('answer', { type: local.type, sdp: local.sdp });
+                  answerSent = true;
+                  while (outIce.length > 0) emitToBrowser('ice', outIce.shift());
+                } else if (type === 'ice' && payload?.candidate) {
+                  if (!remoteSet) pendingIce.push(payload);
+                  else await bridge.pc.addIceCandidate(new RTCIceCandidate(payload)).catch(() => {});
+                }
+              };
             } catch (err) {
               const msg = { from: 'host', type: 'pin_error', payload: { error: err?.message || 'Bulut akış başlatılamadı' } };
               pushRoomSignal(room.queue, msg, maxRoomQueue);

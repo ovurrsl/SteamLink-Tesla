@@ -1,61 +1,33 @@
 # SteamLink-Tesla
 
-Evdeki Windows bilgisayarınızda çalışan **resmi Steam** uygulamasını (`127.0.0.1`), açık kaynaklı ve `.exe` olmayan bir Node.js köprüsü (`pc-bridge`) ve WebRTC P2P/TURN üzerinden doğrudan **Tesla araç tarayıcısına** veya masaüstü/mobil Chrome tarayıcısına aktaran proje.
+Tesla araç içi tarayıcı (Chromium 148) ve mobil tarayıcılar için **evdeki PC'ye ek yazılım kurmadan** resmi `steam.exe` üzerinden düşük gecikmeli **WebRTC (H.264 + Opus + DualSense)** akışı sağlayan, 1:1 Steam Link arayüzlü VPS protokol köprüsü.
 
-## Mimari
+## Mimari (VPS B Planı — Sıfır PC Kurulumu)
 
-```text
-[Evdeki PC: Resmi Steam]
-   └── 127.0.0.1:27036/27031 (Keşif, PIN eşleştirme, H.264/Opus, RemoteHID)
-          │
-          ▼
-[pc-bridge/bridge.mjs — Saf Node.js (.exe yok)]
-   ├── Hostinger'a yalnızca ilk WebRTC el sıkışması (SDP/ICE) için bağlanır
-   ├── Dahili TURN (UDP 3478 / TCP 3479) + UPnP ile her ağdan P2P erişim
-   └── Yerel durum & PIN paneli: http://127.0.0.1:47989/
-          │
-          │  WebRTC P2P (H.264/HEVC/AV1 + 10ms Opus stereo + DataChannel HID)
-          ▼
-[Tarayıcı: Tesla Chromium / Masaüstü Chrome]
-   ├── 1:1 Steam Link APK/Linux arayüzü (web/ -> server/public/)
-   └── DualSense tam destek (W3C Gamepad API + WebHID + Dokunmatik Kontrolcü)
+```
+Ev PC (yalnız resmi steam.exe)
+  ▲  wss://<cm>/remoteplay/ (4 haneli Steam PIN)
+  ▼  GameNetworkingSockets ICE P2P + Valve SDR (k_EStreamTransportSDR = 4)
+VPS (Ubuntu 24.04 — Caddy HTTPS + Node.js 22 + gns-sdr-tunnel + werift)
+  ▲  WebRTC SRTP (playout-delay=0) + DataChannel (ordered:false, DualSense 054C:0CE6)
+  ▼
+Tesla / Mobil Tarayıcı (https://teslasteam.tech)
 ```
 
-- **Hostinger (`server/index.mjs`):** Yalnızca statik arayüzü (`server/public/`, Brotli/Gzip + sürüm bazlı uzun önbellek) ve ilk WebRTC sinyalleşmesini taşır; görüntü/ses/girdi trafiği Hostinger'dan geçmez.
-- **Çok Kullanıcılı İzolasyon:** Hesap kayıt/giriş (`/api/account/*`), 8 haneli PC bağlama kodu (`/api/claim`) ve yeni tarayıcılar için tek seferlik 4 haneli **Cihaz Onayı** PIN kilidi (`device-lock.mjs`).
+- **Evdeki PC'de kurulum yok:** Yalnızca resmi Steam çalışır; köprü `wss://<cm>/remoteplay/` ve `gns-sdr-tunnel` üzerinden VPS üzerinde çalışır.
+- **1:1 Orijinal Steam Link Akışı:** Ekstra kod/anahtar yok — tarayıcıda **Diğer Bilgisayar → Bulut Steam PIN Al** ile 4 haneli PIN üretilir, PC'de **Steam → Ayarlar → Remote Play → Steam Link'i Eşleştir** ekranına girilir. İsteğe bağlı **Steam ile Giriş Yap (QR)** ile eşleşen PC'ler başka cihazlarda da otomatik görünür.
+- **Düşük Gecikme & Tam DualSense:** `playout-delay=0` RTP uzantısı, `ordered: false, maxRetransmits: 0` gamepad kanalı, `DualSense (054C:0CE6)` / `DualSense Edge (054C:0DF2)` sanal HID, jiroskop, touchpad, uyarlanabilir tetik ve haptik geri bildirim.
 
-## Hızlı Başlangıç (PC Köprüsü)
+## Klasör Yapısı
 
-1. `pc-bridge/` klasöründeki `BASLAT.bat` dosyasına çift tıklayın (veya terminalde çalıştırın):
-   ```powershell
-   cd pc-bridge
-   npm install
-   node bridge.mjs
-   ```
-2. Terminalde ve http://127.0.0.1:47989/ adresinde görünen **8 haneli bağlama kodunu** not alın.
-3. Sitede **Ayarlar > Bilgisayar** bölümünden hesap oluşturup/giriş yapın ve 8 haneli kodu girerek **Bu PC'yi Bağla**'ya basın.
-4. **Oynamaya Başla**'ya bastığınızda:
-   - İlk tarayıcı bağlantısında http://127.0.0.1:47989/ ekranındaki 4 haneli **Cihaz Onayı PIN**'ini girin (tarayıcı bir kez onaylanır).
-   - Steam henüz eşleştirilmemişse, tarayıcıda girdiğiniz 4 haneli PIN'i Windows Steam'in Remote Play penceresinde onaylayın.
+- `server/` — `HttpOnly` çerezli API, Steam OpenID 2.0, bulut eşleştirme, SSE sinyalleşme, `0600` şifreli kalıcı depo (`STORE_PATH`) ve Brotli/Gzip statik sunucu.
+- `pc-bridge/` — `CmRemotePlayClient`, `GnsSdrTransport` (`gns-sdr-tunnel`), `SteamSession` (H.264/Opus/NACK/RemoteHID), `werift` WebRTC köprüsü ve testler (`node --test`).
+- `web/` ve `server/public/` — 1:1 Steam Link APK arayüzü (`tools/sync-public.mjs` ile SHA-256 eşitlenir).
+- `docs/` — [VPS B Planı Mimarisi](docs/VPS_B_PLANI_MIMARI.md), [Protokol Raporu](docs/B_PLANI_PROTOKOL_KOPRUSU.md), [Tesla Tarayıcı Notları](docs/TESLA_TARAYICI.md).
 
-## Öne Çıkan Özellikler
+## Test ve Senkronizasyon
 
-- **1:1 Steam Link Arayüzü (`web/`):** Resmi Steam Link APK/Linux `shell.qss` tasarımı, ekran akışları (`CPanelLogo`, `CPanelWelcome`, `CPanelMain`, `CPanelComputers`, `CPanelSettings`, `CPanelStreaming`, `CPanelControllers`, `CPanelSupport`, `CPanelDialog`), Tesla (`1254x784`, `773x601`, `1920x1200`) ve masaüstü (`1280x720`) uyumu, yayın içi `CControllerOverlay` ve çoklu dokunmatik sanal kontrolcü.
-- **Tam DualSense Desteği:**
-  - **Tier 1 (`web/gamepad-map.js`):** Tesla ve tüm tarayıcılarda standart W3C Gamepad API (tüm 19 tuş: PS, Dokunmatik Tık, Mikrofon Sessiz dahil; analog tetikler/çubuklar; `vibrationActuator`).
-  - **Tier 2 (`web/dualsense-hid.js`):** Masaüstü Chromium'da WebHID USB (`0x01`/`0x02`) ve Bluetooth (`0x31` + IEEE CRC32) üzerinden 2 noktalı dokunmatik yüzey, 6 eksen IMU, DualSense Edge pedallar, adaptif tetikler, ışık çubuğu, haptik ve otomatik Gamepad API fallback.
-- **Düşük Gecikmeli Ses & Görüntü:** Ayrılmış video/ses `MediaStream` hatları, 10 ms Opus TOC kilitli RTP zaman damgaları ve WebRTC DataChannel NACK/ABR.
-
-## Geliştirme ve Doğrulama
-
-```powershell
-# web/ -> server/public/ senkronizasyonu ve SHA-256 doğrulaması
-node tools/sync-public.mjs
+```bash
 node tools/sync-public.mjs --check
-
-# Tüm birim, DualSense ve başsız tarayıcı E2E testleri (60 test)
-cd pc-bridge
-node --test
+cd pc-bridge && node --test
 ```
-
-Detaylı referans izlenebilirliği ve mimari belgeler için [`docs/ANALYSIS_TRACEABILITY.md`](docs/ANALYSIS_TRACEABILITY.md) ve [`docs/SISTEM_IYILESTIRME_RAPORU.md`](docs/SISTEM_IYILESTIRME_RAPORU.md) dosyalarına bakın.

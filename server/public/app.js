@@ -403,9 +403,10 @@ async function refreshHosts() {
 
   setStatus('');
   try {
+    const hostsUrl = userKey ? `/api/hosts?u=${encodeURIComponent(userKey)}` : '/api/hosts';
     const r = token
-      ? await apiFetch('/api/hosts', { cache: 'no-store' })
-      : await fetch(`/api/hosts?u=${encodeURIComponent(userKey)}`, { cache: 'no-store' });
+      ? await apiFetch(hostsUrl, { cache: 'no-store' })
+      : await fetch(hostsUrl, { cache: 'no-store', credentials: 'same-origin' });
     const data = await r.json();
     hosts = data.hosts || [];
     renderHosts();
@@ -1072,43 +1073,6 @@ async function startWebRtcSession(mode = 'stream') {
         else { try { await pc.addIceCandidate(msg.payload); } catch {} }
       } else if (msg.type === 'stream_moved') {
         showStreamMoved(msg.payload?.reason);
-      } else if (msg.type === 'device_required') {
-        pendingDeviceApproval = true;
-        if (connectTimeoutTimer) {
-          clearTimeout(connectTimeoutTimer);
-          connectTimeoutTimer = null;
-        }
-        officialScreens?.setConnectingStatus('Güvenlik kodu bekleniyor...');
-        officialScreens?.showDialog({
-          title: 'Cihaz Onayı',
-          text: 'Bu cihaz henüz onaylı değil. Bilgisayarınızda görünen 4 haneli PIN kodunu girin:',
-          pinMode: true,
-          okText: 'Onayla',
-          cancelText: 'İptal',
-          showCancel: true,
-          onOk: (pin) => {
-            apiFetch('/api/room/signal', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ roomId: currentRoomId, from: 'client', type: 'device_pin', payload: { pin } }),
-            }).catch(() => {
-              officialScreens?.setDialogError('PIN gönderilemedi.');
-            });
-            return true;
-          },
-          onCancel: () => cleanupConnection(),
-        });
-      } else if (msg.type === 'device_ok') {
-        pendingDeviceApproval = false;
-        armConnectTimeout(25000);
-        officialScreens?.closeDialog();
-        officialScreens?.setConnectingStatus('Cihaz onaylandı. Yayın başlatılıyor...');
-      } else if (msg.type === 'device_denied') {
-        if (connectTimeoutTimer) {
-          clearTimeout(connectTimeoutTimer);
-          connectTimeoutTimer = null;
-        }
-        officialScreens?.setDialogError('Onay reddedildi veya PIN yanlış. Yeni kodu deneyin.');
       } else if (msg.type === 'pin_code') {
         officialScreens?.showDialog({
           title: 'Eşleştiriliyor',
