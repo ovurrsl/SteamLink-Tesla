@@ -206,7 +206,7 @@ export class CmRemotePlayClient extends EventEmitter {
           this.emit('remotePacket', {
             raw,
             header: pkt.header,
-            body: pkt.body,
+            body: pkt.payload,
             msgType: pkt.header?.msg_type,
             srcClientId: pkt.header?.client_id ? String(pkt.header.client_id) : null,
           });

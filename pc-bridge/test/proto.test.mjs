@@ -482,6 +482,8 @@ test('CCMRemoteClient_ServerMessage reply_packet decodes repeated broadcast and 
   assert.equal(seen.length, 2);
   assert.equal(seen[0].srcClientId, '555666777');
   assert.equal(seen[0].msgType, ERemoteClientBroadcastMsg.k_ERemoteDeviceAuthorizationResponse);
+  const dec0 = decodeMessage(CMsgRemoteDeviceAuthorizationResponse, seen[0].body);
+  assert.equal(dec0.steamid, '76561198000001111');
   assert.equal(seen[1].srcClientId, null);
   assert.equal(seen[1].msgType, ERemoteClientBroadcastMsg.k_ERemoteDeviceAuthorizationResponse);
   const dec1 = decodeMessage(CMsgRemoteDeviceAuthorizationResponse, seen[1].body);
