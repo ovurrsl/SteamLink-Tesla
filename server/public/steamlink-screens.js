@@ -1,13 +1,21 @@
 // Resmi Steam Link 20 ekran yönlendirici, Türkçe metinler, QSS ayar depoları ve oyun kolu navigasyonu.
 import { getVendorManifest } from './theme.js';
+import { detectTeslaHardware } from './stream-prefs.js';
 
 const PREFS_KEY = 'steamlink.qss.prefs.v1';
+const _hwProfile = detectTeslaHardware(
+  typeof navigator !== 'undefined' ? navigator.userAgent : '',
+  typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1,
+  typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 0) : 0,
+);
 
 export const DEFAULT_PREFS = {
   // Ekran 11: Genel
   perfOverlay: 'Simgeleri Göster', // Devre dışı | Simgeleri Göster | Detayları Göster
   launchMode: 'Geniş Ekran',       // Geniş Ekran | Masaüstü
   gameShortcuts: 'Etkin',          // Etkin | Devre dışı
+  hostDisplayMode: 'İstemci',      // Yok | İstemci | Özel
+  customDisplayDevice: '',
   // Ekran 9 & 12: Görüntü
   presetCard: 'default',           // default | 1080p | 4k
   videoQuality: 'Dengeli',         // Hızlı | Dengeli | Güzel
@@ -27,15 +35,18 @@ export const DEFAULT_PREFS = {
   customPyrowaveBitrate: -1,
   // Ekran 13: Girdi
   inputEnabled: 'Etkin',
+  rumble: _hwProfile.defaultRumble ? 'Etkin' : 'Devre dışı',
   controllerOverlay: 'Varsayılan Buton',
   // Ekran 14: Ağ Bağlantısı
+  bitrateMode: 'Otomatik (0)',     // Otomatik (0) | Manuel
   bandwidthLimit: 'auto',
   customBandwidthMbps: -1,
   lowLatencyNet: 'Devre dışı',
   allowDirect: 'Otomatik (etkin)',
   // Ekran 15: Ses
   audioMode: 'Stereo',
-  microphone: 'Mevcut değil',
+  hostPlayAudio: 'Varsayılan',     // Varsayılan | Her zaman
+  microphone: typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia ? 'Devre dışı' : 'Mevcut değil',
   audioBuffer: 'Otomatik (20 ms)',
   uncompressedAudio: 'Devre dışı',
   // Destek / Derleme
@@ -59,6 +70,7 @@ function savePrefs(prefs) {
 
 export function detectVideoCapabilities() {
   const hdr = Boolean(window.matchMedia?.('(dynamic-range: high)')?.matches);
+  const mic = Boolean(typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia);
   let hevc = false;
   let av1 = false;
   try {
@@ -69,7 +81,7 @@ export function detectVideoCapabilities() {
       if (m.includes('av1')) av1 = true;
     }
   } catch {}
-  return { hdr, hevc, av1 };
+  return { hdr, hevc, av1, mic };
 }
 
 function assetUrl(rel) {
@@ -104,7 +116,29 @@ export function initOfficialScreens(bridgeApi) {
   const caps = detectVideoCapabilities();
   if (!caps.hevc) prefs.hevc = 'Mevcut değil';
   if (!caps.av1) prefs.av1 = 'Mevcut değil';
+  if (!caps.mic) prefs.microphone = 'Mevcut değil';
   savePrefs(prefs);
+
+  // WebCodecs üzerinden HEVC/AV1 desteğini eşzamansız algıla
+  if (typeof window.VideoDecoder === 'function' && typeof VideoDecoder.isConfigSupported === 'function') {
+    Promise.all([
+      VideoDecoder.isConfigSupported({ codec: 'hvc1.1.6.L93.B0', hardwareAcceleration: 'prefer-hardware' }).catch(() => ({ supported: false })),
+      VideoDecoder.isConfigSupported({ codec: 'av01.0.04M.08', hardwareAcceleration: 'prefer-hardware' }).catch(() => ({ supported: false })),
+    ]).then(([hevcRes, av1Res]) => {
+      let changed = false;
+      if (hevcRes?.supported && !caps.hevc) {
+        caps.hevc = true;
+        if (prefs.hevc === 'Mevcut değil') prefs.hevc = 'Devre dışı';
+        changed = true;
+      }
+      if (av1Res?.supported && !caps.av1) {
+        caps.av1 = true;
+        if (prefs.av1 === 'Mevcut değil') prefs.av1 = 'Devre dışı';
+        changed = true;
+      }
+      if (changed) savePrefs(prefs);
+    });
+  }
 
   let stack = ['home'];
   let activeTopicDescKey = 'general';
@@ -136,7 +170,9 @@ export function initOfficialScreens(bridgeApi) {
     const rngBitrate = document.getElementById('rngBitrate');
     const chkAudio = document.getElementById('chkAudioEnabled');
     const chkLowLat = document.getElementById('chkLowLatencyAudio');
+    const chkRumble = document.getElementById('chkRumble');
     const videoEl = document.getElementById('remoteVideo');
+    const canvasEl = document.getElementById('webcodecsCanvas');
     const perfHud = document.getElementById('perfHud');
     const gamesRow = document.getElementById('slHomeGames');
 
@@ -171,10 +207,12 @@ export function initOfficialScreens(bridgeApi) {
     if (chkLowLat) {
       chkLowLat.checked = prefs.lowLatencyNet === 'Etkin' || prefs.audioBuffer === '10 ms' || prefs.audioBuffer === 'Otomatik (20 ms)';
     }
-    if (videoEl) {
-      videoEl.style.objectFit =
-        prefs.displayStyle === 'Uzat' ? 'fill' : (prefs.displayStyle === 'Yakınlaştır' ? 'cover' : 'contain');
+    if (chkRumble) {
+      chkRumble.checked = prefs.rumble === 'Etkin';
     }
+    const fitVal = prefs.displayStyle === 'Uzat' ? 'fill' : (prefs.displayStyle === 'Yakınlaştır' ? 'cover' : 'contain');
+    if (videoEl) videoEl.style.objectFit = fitVal;
+    if (canvasEl) canvasEl.style.objectFit = fitVal;
     if (perfHud) {
       perfHud.hidden = prefs.perfOverlay === 'Devre dışı';
       perfHud.dataset.mode = prefs.perfOverlay === 'Detayları Göster' ? 'details' : 'icons';
@@ -639,7 +677,7 @@ export function initOfficialScreens(bridgeApi) {
             <p class="qss-desc" id="qssTopicTip">${esc(activeTip)}</p>
           </div>
         </div>
-        <div class="qss-bottom-row" style="justify-content:flex-end;">
+        <div class="qss-bottom-row qss-bottom-row--end">
           <button type="button" class="qss-btn" id="qssBtnUndo">Geri Al</button>
         </div>`;
       bodyEl.querySelectorAll('[data-topic-nav]').forEach((b) => {
@@ -678,12 +716,21 @@ export function initOfficialScreens(bridgeApi) {
             ${renderOptionSelector({ key: 'perfOverlay', label: 'Performans Arayüzü', options: ['Devre dışı', 'Simgeleri Göster', 'Detayları Göster'] })}
             ${renderOptionSelector({ key: 'launchMode', label: 'Başlatma Modu', options: ['Geniş Ekran', 'Masaüstü'] })}
             ${renderOptionSelector({ key: 'gameShortcuts', label: 'Oyun Kısayolları', options: ['Etkin', 'Devre dışı'] })}
+            ${renderOptionSelector({
+              key: 'hostDisplayMode', label: 'Ana Bilgisayar Ekranı', options: ['İstemci', 'Yok', 'Özel'],
+              extraHtml: `<input type="text" class="qss-num-input qss-num-input--wide" id="qssDisplayDev" placeholder="DISPLAY1" value="${esc(prefs.customDisplayDevice)}" aria-label="Monitör Cihazı" />`,
+            })}
           </div>
           <div>
-            <p class="qss-desc">Performans arayüzünü etkinleştirerek, oynadığınız sırada gerçek zamanlı bir yayın performansı grafiği görebilirsiniz.</p>
+            <p class="qss-desc">Performans arayüzünü etkinleştirerek, oynadığınız sırada gerçek zamanlı bir yayın performansı grafiği görebilirsiniz. Ana bilgisayar ekranı ayarı çoklu monitörde hedef ekranı seçer.</p>
           </div>
         </div>`;
       wireSelectors(bodyEl);
+      bodyEl.querySelector('#qssDisplayDev')?.addEventListener('change', (e) => {
+        prefs.customDisplayDevice = e.target.value.trim();
+        savePrefs(prefs);
+        syncAppControls();
+      });
       (focusKey ? bodyEl.querySelector(`[data-opt-key="${focusKey}"]`) : bodyEl.querySelector('.qss-selector'))?.focus();
       return;
     }
@@ -768,6 +815,7 @@ export function initOfficialScreens(bridgeApi) {
       bodyEl.innerHTML = `
         <div class="qss-options-list">
           ${renderOptionSelector({ key: 'inputEnabled', label: 'Girdi', options: ['Etkin', 'Devre dışı'] })}
+          ${renderOptionSelector({ key: 'rumble', label: 'Titreşim (Rumble)', options: ['Devre dışı', 'Etkin'] })}
           ${renderOptionSelector({ key: 'controllerOverlay', label: 'Kontrolcü Arayüzü', options: ['Varsayılan Buton', 'Geri Butonu', 'Kılavuz Butonu', 'Y Butonu'] })}
         </div>`;
       wireSelectors(bodyEl);
@@ -782,6 +830,7 @@ export function initOfficialScreens(bridgeApi) {
       const bwLabel = (v) => v === 'auto' ? 'Otomatik (önerilen)' : (v === 'Sınırsız' ? 'Sınırsız' : `${v} MBit/s`);
       bodyEl.innerHTML = `
         <div class="qss-options-list">
+          ${renderOptionSelector({ key: 'bitrateMode', label: 'Steam Bit Hızı Modu', options: ['Otomatik (0)', 'Manuel'] })}
           ${renderOptionSelector({
             key: 'bandwidthLimit', label: 'Bant Genişliği Sınırı', options: bwOpts, displayFn: bwLabel,
             extraHtml: `<input type="number" class="qss-num-input" id="qssBwNum" value="${esc(prefs.customBandwidthMbps)}" aria-label="Bant Genişliği Sayısı" />`,
@@ -789,7 +838,7 @@ export function initOfficialScreens(bridgeApi) {
           ${renderOptionSelector({ key: 'lowLatencyNet', label: 'Düşük Gecikmeli Ağ', options: ['Devre dışı', 'Etkin'] })}
           ${renderOptionSelector({ key: 'allowDirect', label: 'Doğrudan Bağlantıya İzin Ver', options: ['Otomatik (etkin)', 'Aygıtlarım', 'Bütün Aygıtlar', 'Devre dışı'] })}
         </div>
-        <p class="qss-desc">Düşük gecikmeli ağ, gecikmeyi azaltır ancak daha fazla bant genişliği kullanır. Doğrudan bağlantıya izin verdiğinizde NAT'ı geçmek için kullandığınız ağ adresiniz paylaşılır.</p>
+        <p class="qss-desc">Otomatik (0) modunda Steam kendi dinamik bit hızı kontrolcüsünü çalıştırır. Düşük gecikmeli ağ, gecikmeyi azaltır ancak daha fazla bant genişliği kullanır.</p>
         <div class="qss-bottom-row">
           <button type="button" class="qss-btn" id="qssTopicNetTest" ${hasHost ? '' : 'disabled'}>Ağ Testi</button>
         </div>`;
@@ -811,11 +860,16 @@ export function initOfficialScreens(bridgeApi) {
       bodyEl.innerHTML = `
         <div class="qss-options-list">
           ${renderOptionSelector({ key: 'audioMode', label: 'Ses', options: ['Stereo', 'Dört Sesli (2 ön, 2 arka)', '5.1 Surround', '7.1 Surround', 'Devre dışı'] })}
-          ${renderOptionSelector({ key: 'microphone', label: 'Mikrofon', options: ['Mevcut değil'], disabled: true })}
+          ${renderOptionSelector({ key: 'hostPlayAudio', label: 'Bilgisayar Hoparlörü', options: ['Varsayılan', 'Her zaman'] })}
+          ${renderOptionSelector({
+            key: 'microphone', label: 'Mikrofon',
+            options: caps.mic ? ['Devre dışı', 'Etkin'] : ['Mevcut değil'],
+            disabled: !caps.mic,
+          })}
           ${renderOptionSelector({ key: 'audioBuffer', label: 'Ses Arabellek Boyutu', options: ['Otomatik (20 ms)', '10 ms', '20 ms', '30 ms', '40 ms'] })}
           ${renderOptionSelector({ key: 'uncompressedAudio', label: 'Sıkıştırılmamış Ses', options: ['Devre dışı', 'Etkin'] })}
         </div>
-        <p class="qss-desc">Mikrofon kullanılamıyor, mikrofon yayını devre dışı bırakıldı. Sıkıştırılmamış ses, kaliteyi yükseltir ancak daha fazla bant genişliği kullanır.</p>`;
+        <p class="qss-desc">Otomatik (20 ms) arabellek donma durumunda 80 ms'ye yükselip normale döner. Sıkıştırılmamış ses daha fazla bant genişliği kullanır.</p>`;
       wireSelectors(bodyEl);
       (focusKey ? bodyEl.querySelector(`[data-opt-key="${focusKey}"]`) : bodyEl.querySelector('.qss-selector'))?.focus();
       return;
@@ -879,6 +933,7 @@ export function initOfficialScreens(bridgeApi) {
           <div class="qss-topic-list">
             <button type="button" class="qss-btn" id="qssSupWifi">Kablosuz Bağlantıyı İyileştirme</button>
             <button type="button" class="qss-btn" id="qssSupTroubleshoot">Arıza Giderme</button>
+            <button type="button" class="qss-btn" id="qssSupProbe">Tarayıcı Kodek &amp; Yetenek Testi</button>
             <button type="button" class="qss-btn" id="qssSupBeta">${prefs.betaBuild ? 'Ortak derlemeye geç' : 'Beta derlemesine geç'}</button>
             <button type="button" class="qss-btn" id="qssSupWelcome">Hoş Geldiniz Ekranını Aç</button>
           </div>
@@ -893,6 +948,9 @@ export function initOfficialScreens(bridgeApi) {
       });
       bodyEl.querySelector('#qssSupTroubleshoot')?.addEventListener('click', () => {
         bodyEl.querySelector('.qss-desc:nth-of-type(2)').textContent = "Steam istemcisinin açık, giriş yapılmış ve Remote Play ayarının etkin olduğundan emin olun.";
+      });
+      bodyEl.querySelector('#qssSupProbe')?.addEventListener('click', () => {
+        window.location.href = './probe.html';
       });
       bodyEl.querySelector('#qssSupBeta')?.addEventListener('click', () => {
         prefs.betaBuild = !prefs.betaBuild;

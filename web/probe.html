@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SteamLink-Tesla — Tarayıcı Kodek ve Yetenek Testi</title>
+  <link rel="icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./probe.css" />
+</head>
+<body>
+  <main class="probe-wrap">
+    <div class="probe-head">
+      <h1>Tarayıcı Kodek &amp; WebRTC Yetenek Testi</h1>
+      <div>
+        <button type="button" class="probe-btn" id="btnReprobe">Yeniden Tara</button>
+        <a href="./index.html" class="probe-btn">Ana Ekrana Dön</a>
+      </div>
+    </div>
+    <p id="probeStatus">Yetenekler test ediliyor...</p>
+    <div class="probe-grid" id="probeCards"></div>
+    <pre class="probe-pre" id="probeJson">Yükleniyor...</pre>
+  </main>
+  <script type="module" src="./probe.js"></script>
+</body>
+</html>

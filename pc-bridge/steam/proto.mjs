@@ -359,19 +359,30 @@ enum EStreamControlMessage {
   k_EStreamControlSetCursorImage = 67;
   k_EStreamControlDeleteCursor = 68;
   k_EStreamControlSetTargetFramerate = 69;
-  k_EStreamControlInputLatencyTest = 70;
+  k_EStreamControlInputLatencyTest_OBSOLETE = 70;
+  k_EStreamControlGamepadRumble_OBSOLETE = 71;
   k_EStreamControlOverlayEnabled = 74;
+  k_EStreamControlInputControllerAttached_OBSOLETE = 75;
+  k_EStreamControlInputControllerState_OBSOLETE = 76;
+  k_EStreamControlTriggerHapticPulse_OBSOLETE = 77;
+  k_EStreamControlInputControllerDetached_OBSOLETE = 78;
   k_EStreamControlVideoDecoderInfo = 80;
   k_EStreamControlSetTitle = 81;
   k_EStreamControlSetIcon = 82;
   k_EStreamControlQuitRequest = 83;
   k_EStreamControlSetQoS = 87;
+  k_EStreamControlInputControllerWirelessPresence_OBSOLETE = 88;
   k_EStreamControlSetGammaRamp = 89;
   k_EStreamControlVideoEncoderInfo = 90;
+  k_EStreamControlInputControllerStateHID_OBSOLETE = 93;
   k_EStreamControlSetTargetBitrate = 94;
+  k_EStreamControlSetControllerPairingEnabled_OBSOLETE = 95;
+  k_EStreamControlSetControllerPairingResult_OBSOLETE = 96;
+  k_EStreamControlTriggerControllerDisconnect_OBSOLETE = 97;
   k_EStreamControlSetActivity = 98;
   k_EStreamControlSetStreamingClientConfig = 99;
   k_EStreamControlSystemSuspend = 100;
+  k_EStreamControlSetControllerSettings_OBSOLETE = 101;
   k_EStreamControlVirtualHereRequest = 102;
   k_EStreamControlVirtualHereReady = 103;
   k_EStreamControlVirtualHereShareDevice = 104;
@@ -400,18 +411,26 @@ enum EStreamControlMessage {
   k_EStreamControlSetCapslock = 127;
   k_EStreamControlSetKeymap = 128;
   k_EStreamControlStopRequest = 129;
+  k_EStreamControlTouchActionSetLayerAdded = 130;
+  k_EStreamControlTouchActionSetLayerRemoved = 131;
+  k_EStreamControlRemotePlayTogetherGroupUpdate = 132;
   k_EStreamControlSetInputTemporarilyDisabled = 133;
   k_EStreamControlSetQualityOverride = 134;
   k_EStreamControlSetBitrateOverride = 135;
   k_EStreamControlShowOnScreenKeyboard = 136;
   k_EStreamControlControllerConfigMsg = 137;
   k_EStreamControlControllerPersonalizationUpdate = 138;
+  k_EStreamControlEnableNeptuneData_OBSOLETE = 139;
+  k_EStreamControlDisableNeptuneData_OBSOLETE = 140;
+  k_EStreamControlStartNeptuneData_OBSOLETE = 141;
+  k_EStreamControlStopNeptuneData_OBSOLETE = 142;
   k_EStreamControlPauseControllerInput = 143;
   k_EStreamControlResumeControllerInput = 144;
   k_EStreamControlVRConnectionReady = 145;
   k_EStreamControlSetCursorScale = 146;
   k_EStreamControlCaptureFailed = 147;
   k_EStreamControlVideoOverflow = 148;
+  k_EStreamControlSetSupportedColorspaces = 149;
 }
 
 enum EStreamVersion {
@@ -446,6 +465,11 @@ enum EStreamQualityPreference {
   k_EStreamQualityBeautiful = 3;
 }
 
+enum EStreamBitrate {
+  k_EStreamBitrateAutomatic = -1;
+  k_EStreamBitrateUnlimited = 0;
+}
+
 enum EStreamColorspace {
   k_EStreamColorspace_Unknown = 0;
   k_EStreamColorspace_BT601 = 1;
@@ -461,6 +485,36 @@ enum EStreamP2PScope {
   k_EStreamP2PScopeOnlyMe = 2;
   k_EStreamP2PScopeFriends = 3;
   k_EStreamP2PScopeEveryone = 4;
+}
+
+enum EDisplayStyle {
+  k_EDisplayStyleLetterbox = 0;
+  k_EDisplayStyleStretch = 1;
+  k_EDisplayStyleZoom = 2;
+}
+
+enum EStreamHDRMode {
+  k_EStreamHDRModeAuto = 0;
+  k_EStreamHDRModeOn = 1;
+  k_EStreamHDRModeOff = 2;
+}
+
+enum EStreamHostPlayAudioPreference {
+  k_EStreamHostPlayAudioDefault = 0;
+  k_EStreamHostPlayAudioAlways = 1;
+}
+
+enum EStreamHostDisplaySetting {
+  k_EStreamHostDisplaySettingNone = 0;
+  k_EStreamHostDisplaySettingClient = 1;
+  k_EStreamHostDisplaySettingCustom = 2;
+}
+
+enum EStreamingDataType {
+  k_EStreamingAudioData = 0;
+  k_EStreamingVideoData = 1;
+  k_EStreamingMicrophoneData = 2;
+  k_EStreamingNeptuneData_OBSOLETE = 3;
 }
 
 enum EStreamMouseButton {
@@ -479,6 +533,16 @@ enum EStreamMouseWheelDirection {
   k_EStreamMouseWheelRight = 4;
 }
 
+enum EStreamFramerateLimiter {
+  k_EStreamFramerateSlowCapture = 1;
+  k_EStreamFramerateSlowConvert = 2;
+  k_EStreamFramerateSlowEncode = 4;
+  k_EStreamFramerateSlowNetwork = 8;
+  k_EStreamFramerateSlowDecode = 16;
+  k_EStreamFramerateSlowGame = 32;
+  k_EStreamFramerateSlowDisplay = 64;
+}
+
 enum EStreamActivity {
   k_EStreamActivityIdle = 1;
   k_EStreamActivityGame = 2;
@@ -487,9 +551,101 @@ enum EStreamActivity {
   k_EStreamActivityMusic = 5;
 }
 
+enum ECaptureFailedReason {
+  k_ECaptureFailedReasonNone = 0;
+  k_ECaptureFailedReasonUnknown = 1;
+  k_ECaptureFailedReasonPipewireRequired = 2;
+  k_ECaptureFailedReasonPipewirePermissions = 3;
+  k_ECaptureFailedReasonMacOSPermissions = 4;
+}
+
 enum EStreamDataMessage {
   k_EStreamDataPacket = 1;
   k_EStreamDataLost = 2;
+}
+
+enum EAudioFormat {
+  k_EAudioFormatNone = 0;
+  k_EAudioFormat16BitLittleEndian = 1;
+  k_EAudioFormatFloat = 2;
+}
+
+enum EStreamStatsMessage {
+  k_EStreamStatsFrameEvents = 1;
+  k_EStreamStatsDebugDump = 2;
+  k_EStreamStatsLogMessage = 3;
+  k_EStreamStatsLogUploadBegin = 4;
+  k_EStreamStatsLogUploadData = 5;
+  k_EStreamStatsLogUploadComplete = 6;
+}
+
+enum EStreamFrameEvent {
+  k_EStreamInputEventStart = 0;
+  k_EStreamInputEventSend = 1;
+  k_EStreamInputEventRecv = 2;
+  k_EStreamInputEventQueued = 3;
+  k_EStreamInputEventHandled = 4;
+  k_EStreamFrameEventStart = 5;
+  k_EStreamFrameEventCaptureBegin = 6;
+  k_EStreamFrameEventCaptureEnd = 7;
+  k_EStreamFrameEventConvertBegin = 8;
+  k_EStreamFrameEventConvertEnd = 9;
+  k_EStreamFrameEventEncodeBegin = 10;
+  k_EStreamFrameEventEncodeEnd = 11;
+  k_EStreamFrameEventSend = 12;
+  k_EStreamFrameEventRecv = 13;
+  k_EStreamFrameEventDecodeBegin = 14;
+  k_EStreamFrameEventDecodeEnd = 15;
+  k_EStreamFrameEventUploadBegin = 16;
+  k_EStreamFrameEventUploadEnd = 17;
+  k_EStreamFrameEventComplete = 18;
+}
+
+enum EStreamFrameResult {
+  k_EStreamFrameResultPending = 0;
+  k_EStreamFrameResultDisplayed = 1;
+  k_EStreamFrameResultDroppedNetworkSlow = 2;
+  k_EStreamFrameResultDroppedNetworkLost = 3;
+  k_EStreamFrameResultDroppedDecodeSlow = 4;
+  k_EStreamFrameResultDroppedDecodeCorrupt = 5;
+  k_EStreamFrameResultDroppedLate = 6;
+  k_EStreamFrameResultDroppedReset = 7;
+}
+
+enum EFrameAccumulatedStat {
+  k_EFrameStatFPS = 0;
+  k_EFrameStatCaptureDurationMS = 1;
+  k_EFrameStatConvertDurationMS = 2;
+  k_EFrameStatEncodeDurationMS = 3;
+  k_EFrameStatSteamDurationMS = 4;
+  k_EFrameStatServerDurationMS = 5;
+  k_EFrameStatNetworkDurationMS = 6;
+  k_EFrameStatDecodeDurationMS = 7;
+  k_EFrameStatDisplayDurationMS = 8;
+  k_EFrameStatClientDurationMS = 9;
+  k_EFrameStatFrameDurationMS = 10;
+  k_EFrameStatInputLatencyMS = 11;
+  k_EFrameStatGameLatencyMS = 12;
+  k_EFrameStatRoundTripLatencyMS = 13;
+  k_EFrameStatPingTimeMS = 14;
+  k_EFrameStatServerBitrateKbitPerSec = 15;
+  k_EFrameStatClientBitrateKbitPerSec = 16;
+  k_EFrameStatLinkBandwidthKbitPerSec = 17;
+  k_EFrameStatPacketLossPercentage = 18;
+}
+
+enum ELogFileType {
+  k_ELogFileSystemBoot = 0;
+  k_ELogFileSystemReset = 1;
+  k_ELogFileSystemDebug = 2;
+}
+
+enum EStreamControllerConfigMsg {
+  k_EStreamControllerConfigMsg_RequestConfigsForApp = 0;
+  k_EStreamControllerConfigMsg_ConfigResponse = 1;
+  k_EStreamControllerConfigMsg_PersonalizationResponse = 2;
+  k_EStreamControllerConfigMsg_ActiveConfigChange = 3;
+  k_EStreamControllerConfigMsg_RequestActiveConfig = 4;
 }
 
 message CDiscoveryPingRequest {
@@ -520,7 +676,7 @@ message CServerHandshakeMsg {
 
 message CAuthenticationRequestMsg {
   optional bytes token = 1;
-  optional EStreamVersion version = 2;
+  optional EStreamVersion version = 2 [default = k_EStreamVersionNone];
   optional uint64 steamid = 3;
 }
 
@@ -529,11 +685,20 @@ message CAuthenticationResponseMsg {
     SUCCEEDED = 0;
     FAILED = 1;
   }
-  optional AuthenticationResult result = 1;
-  optional EStreamVersion version = 2;
+
+  optional CAuthenticationResponseMsg.AuthenticationResult result = 1 [default = SUCCEEDED];
+  optional EStreamVersion version = 2 [default = k_EStreamVersionNone];
 }
 
 message CKeepAliveMsg {
+}
+
+message CStartNetworkTestMsg {
+  optional uint32 frames = 1;
+  optional uint32 framerate = 2;
+  optional uint32 bitrate_kbps = 3;
+  optional uint32 burst_bitrate_kbps = 4;
+  optional bool bandwidth_test = 5;
 }
 
 message CStreamVideoMode {
@@ -545,7 +710,7 @@ message CStreamVideoMode {
 }
 
 message CStreamVideoLimit {
-  optional EStreamVideoCodec codec = 1;
+  optional EStreamVideoCodec codec = 1 [default = k_EStreamVideoCodecNone];
   optional CStreamVideoMode mode = 2;
   optional int32 bitrate_kbps = 3;
   optional int32 burst_bitrate_kbps = 4;
@@ -568,6 +733,7 @@ message CStreamingClientCaps {
   repeated EStreamAudioCodec supported_audio_codecs = 14;
   repeated EStreamVideoCodec supported_video_codecs = 15;
   optional bool can_toggle_fullscreen = 16;
+  optional bool supports_video_frame_header = 17;
 }
 
 message CStreamingClientConfig {
@@ -605,12 +771,35 @@ message CStreamingClientConfig {
   optional int32 window_frame_offset_x = 33;
   optional int32 window_frame_offset_y = 34;
   optional bool enable_video_pyrowave = 35 [default = false];
+  optional bool pyrowave_custom_bitrate_OBSOLETE = 36;
+  optional int32 pyrowave_custom_bitrate_kbps_OBSOLETE = 37;
+  optional float pyrowave_quality_modifier = 38;
+  optional bool pyrowave_yuv444 = 39;
+  optional int32 pyrowave_bitrate_kbps = 40 [default = -1];
+  optional EDisplayStyle display_style = 41 [default = k_EDisplayStyleLetterbox];
+  optional EStreamHDRMode hdr_mode = 42 [default = k_EStreamHDRModeAuto];
+}
+
+message CStreamingServerConfig {
+  optional EStreamHostPlayAudioPreference host_play_audio = 1 [default = k_EStreamHostPlayAudioDefault];
+  optional string custom_display_device = 2;
+  optional EStreamHostDisplaySetting display_resolution_setting = 3 [default = k_EStreamHostDisplaySettingNone];
+  optional int32 custom_display_resolution_x = 4;
+  optional int32 custom_display_resolution_y = 5;
+  optional EStreamHostDisplaySetting display_refresh_rate_setting = 6 [default = k_EStreamHostDisplaySettingNone];
+  optional string custom_display_refresh_rate = 7;
+  optional EStreamHostDisplaySetting display_hdr_setting = 8 [default = k_EStreamHostDisplaySettingNone];
+  optional bool custom_display_hdr = 9;
+  optional bool enable_capture_nvfbc = 10;
+  optional bool enable_hardware_encoding = 11;
+  optional int32 software_encoding_threads = 12;
+  optional bool enable_traffic_priority = 13;
 }
 
 message CNegotiatedConfig {
   optional bool reliable_data = 1;
-  optional EStreamAudioCodec selected_audio_codec = 2;
-  optional EStreamVideoCodec selected_video_codec = 3;
+  optional EStreamAudioCodec selected_audio_codec = 2 [default = k_EStreamAudioCodecNone];
+  optional EStreamVideoCodec selected_video_codec = 3 [default = k_EStreamVideoCodecNone];
   repeated CStreamVideoMode available_video_modes_OBSOLETE = 4;
   optional bool enable_remote_hid = 5;
   optional bool enable_touch_input = 6;
@@ -638,7 +827,7 @@ message CNegotiationCompleteMsg {
 
 message CStartAudioDataMsg {
   required uint32 channel = 2;
-  optional EStreamAudioCodec codec = 3;
+  optional EStreamAudioCodec codec = 3 [default = k_EStreamAudioCodecNone];
   optional bytes codec_data = 4;
   optional uint32 frequency = 5;
   optional uint32 channels = 6;
@@ -649,17 +838,154 @@ message CStopAudioDataMsg {
 
 message CStartVideoDataMsg {
   required uint32 channel = 1;
-  optional EStreamVideoCodec codec = 2;
+  optional EStreamVideoCodec codec = 2 [default = k_EStreamVideoCodecNone];
   optional bytes codec_data = 3;
   optional uint32 width = 4;
   optional uint32 height = 5;
+  optional EStreamColorspace colorspace = 6 [default = k_EStreamColorspace_Unknown];
+  optional bool video_frame_headers = 7;
 }
 
 message CStopVideoDataMsg {
 }
 
-message CStreamDataLostMsg {
-  repeated uint32 packets = 1;
+message CRecordedInput {
+  optional EStreamControlMessage type = 1 [default = k_EStreamControlAuthenticationRequest];
+  optional uint32 timestamp = 2;
+
+  oneof data {
+    CInputTouchFingerDownMsg finger_down = 3;
+    CInputTouchFingerMotionMsg finger_motion = 4;
+    CInputTouchFingerUpMsg finger_up = 5;
+    CInputMouseMotionMsg mouse_motion = 6;
+    CInputMouseWheelMsg mouse_wheel = 7;
+    CInputMouseDownMsg mouse_down = 8;
+    CInputMouseUpMsg mouse_up = 9;
+    CInputKeyDownMsg key_down = 10;
+    CInputKeyUpMsg key_up = 11;
+    CInputTextMsg text = 12;
+    CRemoteHIDMsg hid = 13;
+  }
+}
+
+message CRecordedInputStream {
+  repeated CRecordedInput entries = 1;
+}
+
+message CInputTouchFingerDownMsg {
+  optional uint32 input_mark = 1;
+  optional uint64 fingerid = 2;
+  optional float x_normalized = 3;
+  optional float y_normalized = 4;
+}
+
+message CInputTouchFingerMotionMsg {
+  optional uint32 input_mark = 1;
+  optional uint64 fingerid = 2;
+  optional float x_normalized = 3;
+  optional float y_normalized = 4;
+}
+
+message CInputTouchFingerUpMsg {
+  optional uint32 input_mark = 1;
+  optional uint64 fingerid = 2;
+  optional float x_normalized = 3;
+  optional float y_normalized = 4;
+  optional bool canceled = 5;
+}
+
+message CInputMouseMotionMsg {
+  optional uint32 input_mark = 1;
+  optional float x_normalized = 2;
+  optional float y_normalized = 3;
+  optional int32 dx = 4;
+  optional int32 dy = 5;
+}
+
+message CInputMouseWheelMsg {
+  optional uint32 input_mark = 1;
+  required EStreamMouseWheelDirection direction = 2 [default = k_EStreamMouseWheelUp];
+  optional float amount = 3 [default = 1];
+}
+
+message CInputMouseDownMsg {
+  optional uint32 input_mark = 1;
+  required EStreamMouseButton button = 2 [default = k_EStreamMouseButtonLeft];
+}
+
+message CInputMouseUpMsg {
+  optional uint32 input_mark = 1;
+  required EStreamMouseButton button = 2 [default = k_EStreamMouseButtonLeft];
+}
+
+message CInputKeyDownMsg {
+  optional uint32 input_mark = 1;
+  required uint32 scancode = 2;
+  optional uint32 modifiers = 3;
+  optional uint32 keycode = 4;
+}
+
+message CInputKeyUpMsg {
+  optional uint32 input_mark = 1;
+  required uint32 scancode = 2;
+  optional uint32 modifiers = 3;
+  optional uint32 keycode = 4;
+}
+
+message CInputTextMsg {
+  optional uint32 input_mark = 1;
+  required string text_utf8 = 2;
+}
+
+message CSetTitleMsg {
+  optional string text = 1;
+}
+
+message CSetCaptureSizeMsg {
+  optional int32 width = 1;
+  optional int32 height = 2;
+}
+
+message CSetIconMsg {
+  optional int32 width = 1;
+  optional int32 height = 2;
+  optional bytes image = 3;
+}
+
+message CSetFlashStateMsg {
+  optional uint32 flags = 1;
+  optional uint32 count = 2;
+  optional uint32 timeout_ms = 3;
+}
+
+message CShowCursorMsg {
+  optional float x_normalized = 1;
+  optional float y_normalized = 2;
+  optional bool locked = 3;
+}
+
+message CHideCursorMsg {
+}
+
+message CSetCursorMsg {
+  required uint64 cursor_id = 1;
+}
+
+message CGetCursorImageMsg {
+  required uint64 cursor_id = 1;
+}
+
+message CSetCursorImageMsg {
+  required uint64 cursor_id = 1;
+  optional int32 width = 2;
+  optional int32 height = 3;
+  optional int32 hot_x = 4;
+  optional int32 hot_y = 5;
+  optional bytes image = 6;
+}
+
+message CSetCursorScaleMsg {
+  optional float scale = 1;
 }
 
 message CVideoDecoderInfoMsg {
@@ -669,6 +995,61 @@ message CVideoDecoderInfoMsg {
 
 message CVideoEncoderInfoMsg {
   optional string info = 1;
+}
+
+message CPauseMsg {
+}
+
+message CResumeMsg {
+}
+
+message CEnableHighResCaptureMsg {
+}
+
+message CDisableHighResCaptureMsg {
+}
+
+message CPauseControllerInputMsg {
+}
+
+message CResumeControllerInputMsg {
+}
+
+message CToggleMagnificationMsg {
+}
+
+message CSetCapslockMsg {
+  optional bool pressed = 1;
+}
+
+message CStreamingKeymapEntry {
+  optional int32 scancode = 1;
+  optional int32 normal_keycode = 2;
+  optional int32 shift_keycode = 3;
+  optional int32 capslock_keycode = 4;
+  optional int32 shift_capslock_keycode = 5;
+  optional int32 altgr_keycode = 6;
+  optional int32 altgr_shift_keycode = 7;
+  optional int32 altgr_capslock_keycode = 8;
+  optional int32 altgr_shift_capslock_keycode = 9;
+}
+
+message CStreamingKeymap {
+  repeated CStreamingKeymapEntry entries = 1;
+}
+
+message CSetKeymapMsg {
+  optional CStreamingKeymap keymap = 1;
+}
+
+message CStopRequest {
+}
+
+message CQuitRequest {
+}
+
+message CDeleteCursorMsg {
+  required uint64 cursor_id = 1;
 }
 
 message CSetStreamingClientConfig {
@@ -690,70 +1071,286 @@ message CSetTargetBitrateMsg {
   required int32 bitrate = 1;
 }
 
+message COverlayEnabledMsg {
+  required bool enabled = 1;
+}
+
+message CSetGammaRampMsg {
+  optional bytes gamma_ramp = 1;
+}
+
 message CSetActivityMsg {
-  optional EStreamActivity activity = 1;
+  optional EStreamActivity activity = 1 [default = k_EStreamActivityIdle];
   optional uint32 appid = 2;
   optional uint64 gameid = 3;
   optional string game_name = 4;
 }
 
-message CSetTitleMsg {
-  optional string text = 1;
+message CSystemSuspendMsg {
 }
 
-message CPauseMsg {
+message CVirtualHereRequestMsg {
+  optional string hostname = 1;
 }
 
-message CResumeMsg {
+message CVirtualHereReadyMsg {
+  optional uint32 licensed_device_count = 1;
 }
 
-message CStopRequest {
+message CVirtualHereShareDeviceMsg {
+  optional string device_address = 1;
 }
 
-message CQuitRequest {
+message CSetSpectatorModeMsg {
+  optional bool enabled = 1;
 }
 
-message CInputMouseMotionMsg {
-  optional uint32 input_mark = 1;
-  optional float x_normalized = 2;
-  optional float y_normalized = 3;
-  optional int32 dx = 4;
-  optional int32 dy = 5;
+message CRemoteHIDMsg {
+  optional bytes data = 1;
+  optional bool active_input = 2;
 }
 
-message CInputMouseWheelMsg {
-  optional uint32 input_mark = 1;
-  required EStreamMouseWheelDirection direction = 2;
-  optional float amount = 3 [default = 1];
+message CTouchConfigActiveMsg {
+  optional uint32 appid = 1;
+  optional uint32 revision = 2;
+  optional uint64 creator = 3;
 }
 
-message CInputMouseDownMsg {
-  optional uint32 input_mark = 1;
-  required EStreamMouseButton button = 2;
+message CGetTouchConfigDataMsg {
+  optional uint32 appid = 1;
 }
 
-message CInputMouseUpMsg {
-  optional uint32 input_mark = 1;
-  required EStreamMouseButton button = 2;
+message CSetTouchConfigDataMsg {
+  optional uint32 appid = 1;
+  optional uint32 revision = 2;
+  optional bytes data = 3;
+  optional bytes layout = 4;
+  optional uint64 creator = 5;
 }
 
-message CInputKeyDownMsg {
-  optional uint32 input_mark = 1;
-  required uint32 scancode = 2;
-  optional uint32 modifiers = 3;
-  optional uint32 keycode = 4;
+message CSaveTouchConfigLayoutMsg {
+  optional uint32 appid = 1;
+  optional bytes layout = 4;
 }
 
-message CInputKeyUpMsg {
-  optional uint32 input_mark = 1;
-  required uint32 scancode = 2;
-  optional uint32 modifiers = 3;
-  optional uint32 keycode = 4;
+message CTouchActionSetActiveMsg {
+  optional uint32 appid = 1;
+  optional int32 actionset_id = 2;
 }
 
-message CInputTextMsg {
-  optional uint32 input_mark = 1;
-  required string text_utf8 = 2;
+message CTouchActionSetLayerAddedMsg {
+  optional uint32 appid = 1;
+  optional int32 actionset_id = 2;
+}
+
+message CTouchActionSetLayerRemovedMsg {
+  optional uint32 appid = 1;
+  optional int32 actionset_id = 2;
+}
+
+message CGetTouchIconDataMsg {
+  optional uint32 appid = 1;
+  optional string icon = 2;
+}
+
+message CSetTouchIconDataMsg {
+  optional uint32 appid = 1;
+  optional string icon = 2;
+  optional bytes data = 3;
+}
+
+message CRemotePlayTogetherGroupUpdateMsg {
+  message Player {
+    optional uint32 accountid = 1;
+    optional uint32 guestid = 2;
+    optional bool keyboard_enabled = 3;
+    optional bool mouse_enabled = 4;
+    optional bool controller_enabled = 5;
+    repeated uint32 controller_slots = 6;
+    optional bytes avatar_hash = 7;
+  }
+
+  repeated CRemotePlayTogetherGroupUpdateMsg.Player players = 1;
+  optional int32 player_index = 2;
+  optional string miniprofile_location = 3;
+  optional string game_name = 4;
+  optional string avatar_location = 5;
+  optional bool direct_input = 6;
+}
+
+message CSetInputTemporarilyDisabledMsg {
+  optional bool disabled = 1;
+}
+
+message CSetQualityOverrideMsg {
+  optional int32 value = 1;
+}
+
+message CSetBitrateOverrideMsg {
+  optional int32 value = 1;
+}
+
+message CShowOnScreenKeyboardMsg {
+}
+
+message CControllerPersonalizationUpdateMsg {
+  optional string controller_path = 1;
+  optional string controller_name = 2;
+  optional bool reverse_diamond_button_layout = 3;
+}
+
+message CVRConnectionReady {
+  optional string connect_params = 1;
+}
+
+message CCaptureFailedMsg {
+  optional ECaptureFailedReason reason = 1 [default = k_ECaptureFailedReasonNone];
+}
+
+message CStreamVideoOverflowMsg {
+  optional uint32 first_frame_id = 1;
+  optional uint32 last_frame_id = 2;
+}
+
+message CSetSupportedColorspacesMsg {
+  repeated EStreamColorspace supported_colorspaces = 1;
+}
+
+message CStreamDataLostMsg {
+  repeated uint32 packets = 1;
+}
+
+message CAudioFormat {
+  required EAudioFormat format = 1 [default = k_EAudioFormatNone];
+  optional uint32 frequency = 2;
+  optional uint32 channels = 3;
+}
+
+message CVideoFrameHeader {
+  optional uint32 frame_id = 1;
+  optional uint32 timestamp = 2;
+  optional EStreamVideoCodec codec = 3 [default = k_EStreamVideoCodecNone];
+  optional uint32 pixel_bits = 4;
+  optional bool yuv420 = 5;
+  optional bool yuv444 = 6;
+  optional EStreamColorspace colorspace = 7 [default = k_EStreamColorspace_Unknown];
+  optional uint32 min_luminance = 8;
+  optional uint32 max_luminance = 9;
+  optional uint32 sdr_luminance = 10;
+  optional uint32 width = 11;
+  optional uint32 height = 12;
+  optional bool cursor_captured = 13;
+}
+
+message CFrameEvent {
+  required EStreamFrameEvent event_id = 1 [default = k_EStreamInputEventStart];
+  required uint32 timestamp = 2;
+}
+
+message CFrameStats {
+  required uint32 frame_id = 1;
+  optional uint32 input_mark = 2;
+  repeated CFrameEvent events = 3;
+  required EStreamFrameResult result = 4 [default = k_EStreamFrameResultPending];
+  optional float frame_start_delta = 5;
+  optional float frame_display_delta = 6;
+  optional float ping_time = 7;
+  optional float server_bitrate = 8;
+  optional float client_bitrate = 9;
+  optional float link_bandwidth = 10;
+  optional float packet_loss = 11;
+  optional uint32 frame_size = 12;
+}
+
+message CFrameStatAccumulatedValue {
+  required EFrameAccumulatedStat stat_type = 1 [default = k_EFrameStatFPS];
+  required int32 count = 2;
+  required float average = 3;
+  optional float stddev = 4;
+}
+
+message CFrameStatsListMsg {
+  required EStreamingDataType data_type = 1 [default = k_EStreamingAudioData];
+  repeated CFrameStats stats = 2;
+  repeated CFrameStatAccumulatedValue accumulated_stats = 3;
+  required int32 latest_frame_id = 4;
+}
+
+message CStreamingSessionStats {
+  optional float frame_loss_percentage = 1;
+  optional float average_network_time_ms = 2;
+  optional float stddev_network_time_ms = 3;
+  optional string test_data = 4;
+}
+
+message CDebugDumpMsg {
+  optional bytes screenshot = 1;
+}
+
+message CLogMsg {
+  optional int32 type = 1;
+  optional string message = 2;
+}
+
+message CLogUploadMsg {
+  optional ELogFileType type = 1 [default = k_ELogFileSystemBoot];
+  optional bytes data = 3;
+}
+
+message CTransportSignalMsg {
+  message WebRTCMessage {
+    message Candidate {
+      optional string sdp_mid = 1;
+      optional int32 sdp_mline_index = 2;
+      optional string candidate = 3;
+    }
+
+    oneof msg {
+      bool greeting = 1;
+      string offer = 2;
+      string answer = 3;
+      CTransportSignalMsg.WebRTCMessage.Candidate candidate = 4;
+    }
+  }
+
+  optional CTransportSignalMsg.WebRTCMessage webrtc = 1;
+  repeated bytes sdr = 2;
+}
+
+message CControllerConfigMsg {
+  message ControllerConfigResponse {
+    optional uint32 appid = 1;
+    optional string configURL = 2;
+    optional uint32 controllerType = 3;
+    optional string controllerData = 4;
+    optional uint32 selectionOrder = 5;
+    optional bool actionBlock = 6;
+  }
+
+  message ControllerPersonalizationResponse {
+    optional string personalizationData = 1;
+  }
+
+  message ControllerActiveConfigChangeResponse {
+    optional string configURL = 2;
+    optional uint32 controllerType = 3;
+    optional string controllerData = 4;
+    optional uint32 selectionOrder = 5;
+  }
+
+  message ControllerActiveConfigMsg {
+    optional uint32 appid = 1;
+    optional string configURL = 2;
+    optional uint32 controllerType = 3;
+    optional string controllerData = 4;
+  }
+
+  required EStreamControllerConfigMsg type = 1 [default = k_EStreamControllerConfigMsg_RequestConfigsForApp];
+  optional string controllerPath = 2;
+  optional uint32 appid = 3;
+  optional CControllerConfigMsg.ControllerPersonalizationResponse personalizationResponse = 4;
+  repeated CControllerConfigMsg.ControllerConfigResponse configResponse = 6;
+  optional CControllerConfigMsg.ControllerActiveConfigMsg activeConfigChangeMsg = 7;
 }
 
 // Convenience / legacy-compatible Gamepad state message
@@ -784,10 +1381,6 @@ enum EHIDDeviceDisconnectMethod {
   k_EDeviceDisconnectMethodOutputReport = 3;
 }
 
-message CRemoteHIDMsg {
-  optional bytes data = 1;
-  optional bool active_input = 2;
-}
 
 message CHIDDeviceInfo {
   optional EHIDDeviceLocation location = 1 [default = k_EDeviceLocationLocal];
@@ -934,12 +1527,27 @@ export const EStreamVersion = root.lookupEnum('EStreamVersion').values;
 export const EStreamAudioCodec = root.lookupEnum('EStreamAudioCodec').values;
 export const EStreamVideoCodec = root.lookupEnum('EStreamVideoCodec').values;
 export const EStreamQualityPreference = root.lookupEnum('EStreamQualityPreference').values;
+export const EStreamBitrate = root.lookupEnum('EStreamBitrate').values;
 export const EStreamColorspace = root.lookupEnum('EStreamColorspace').values;
 export const EStreamP2PScope = root.lookupEnum('EStreamP2PScope').values;
+export const EDisplayStyle = root.lookupEnum('EDisplayStyle').values;
+export const EStreamHDRMode = root.lookupEnum('EStreamHDRMode').values;
+export const EStreamHostPlayAudioPreference = root.lookupEnum('EStreamHostPlayAudioPreference').values;
+export const EStreamHostDisplaySetting = root.lookupEnum('EStreamHostDisplaySetting').values;
+export const EStreamingDataType = root.lookupEnum('EStreamingDataType').values;
 export const EStreamMouseButton = root.lookupEnum('EStreamMouseButton').values;
 export const EStreamMouseWheelDirection = root.lookupEnum('EStreamMouseWheelDirection').values;
+export const EStreamFramerateLimiter = root.lookupEnum('EStreamFramerateLimiter').values;
 export const EStreamActivity = root.lookupEnum('EStreamActivity').values;
+export const ECaptureFailedReason = root.lookupEnum('ECaptureFailedReason').values;
 export const EStreamDataMessage = root.lookupEnum('EStreamDataMessage').values;
+export const EAudioFormat = root.lookupEnum('EAudioFormat').values;
+export const EStreamStatsMessage = root.lookupEnum('EStreamStatsMessage').values;
+export const EStreamFrameEvent = root.lookupEnum('EStreamFrameEvent').values;
+export const EStreamFrameResult = root.lookupEnum('EStreamFrameResult').values;
+export const EFrameAccumulatedStat = root.lookupEnum('EFrameAccumulatedStat').values;
+export const ELogFileType = root.lookupEnum('ELogFileType').values;
+export const EStreamControllerConfigMsg = root.lookupEnum('EStreamControllerConfigMsg').values;
 export const EHIDDeviceLocation = root.lookupEnum('EHIDDeviceLocation').values;
 export const EHIDDeviceDisconnectMethod = root.lookupEnum('EHIDDeviceDisconnectMethod').values;
 
@@ -959,12 +1567,27 @@ export const enums = {
   EStreamAudioCodec,
   EStreamVideoCodec,
   EStreamQualityPreference,
+  EStreamBitrate,
   EStreamColorspace,
   EStreamP2PScope,
+  EDisplayStyle,
+  EStreamHDRMode,
+  EStreamHostPlayAudioPreference,
+  EStreamHostDisplaySetting,
+  EStreamingDataType,
   EStreamMouseButton,
   EStreamMouseWheelDirection,
+  EStreamFramerateLimiter,
   EStreamActivity,
+  ECaptureFailedReason,
   EStreamDataMessage,
+  EAudioFormat,
+  EStreamStatsMessage,
+  EStreamFrameEvent,
+  EStreamFrameResult,
+  EFrameAccumulatedStat,
+  ELogFileType,
+  EStreamControllerConfigMsg,
   EHIDDeviceLocation,
   EHIDDeviceDisconnectMethod,
 };
@@ -987,7 +1610,6 @@ export const CMsgRemoteDeviceProofRequest = root.lookupType('CMsgRemoteDevicePro
 export const CMsgRemoteDeviceProofResponse = root.lookupType('CMsgRemoteDeviceProofResponse');
 export const CMsgRemoteClientStartStream = root.lookupType('CMsgRemoteClientStartStream');
 export const CMsgRemoteClientStartStreamResponse = root.lookupType('CMsgRemoteClientStartStreamResponse');
-
 export const CDiscoveryPingRequest = root.lookupType('CDiscoveryPingRequest');
 export const CDiscoveryPingResponse = root.lookupType('CDiscoveryPingResponse');
 export const CStreamingClientHandshakeInfo = root.lookupType('CStreamingClientHandshakeInfo');
@@ -997,10 +1619,12 @@ export const CServerHandshakeMsg = root.lookupType('CServerHandshakeMsg');
 export const CAuthenticationRequestMsg = root.lookupType('CAuthenticationRequestMsg');
 export const CAuthenticationResponseMsg = root.lookupType('CAuthenticationResponseMsg');
 export const CKeepAliveMsg = root.lookupType('CKeepAliveMsg');
+export const CStartNetworkTestMsg = root.lookupType('CStartNetworkTestMsg');
 export const CStreamVideoMode = root.lookupType('CStreamVideoMode');
 export const CStreamVideoLimit = root.lookupType('CStreamVideoLimit');
 export const CStreamingClientCaps = root.lookupType('CStreamingClientCaps');
 export const CStreamingClientConfig = root.lookupType('CStreamingClientConfig');
+export const CStreamingServerConfig = root.lookupType('CStreamingServerConfig');
 export const CNegotiatedConfig = root.lookupType('CNegotiatedConfig');
 export const CNegotiationInitMsg = root.lookupType('CNegotiationInitMsg');
 export const CNegotiationSetConfigMsg = root.lookupType('CNegotiationSetConfigMsg');
@@ -1009,20 +1633,11 @@ export const CStartAudioDataMsg = root.lookupType('CStartAudioDataMsg');
 export const CStopAudioDataMsg = root.lookupType('CStopAudioDataMsg');
 export const CStartVideoDataMsg = root.lookupType('CStartVideoDataMsg');
 export const CStopVideoDataMsg = root.lookupType('CStopVideoDataMsg');
-export const CStreamDataLostMsg = root.lookupType('CStreamDataLostMsg');
-export const CVideoDecoderInfoMsg = root.lookupType('CVideoDecoderInfoMsg');
-export const CVideoEncoderInfoMsg = root.lookupType('CVideoEncoderInfoMsg');
-export const CSetStreamingClientConfig = root.lookupType('CSetStreamingClientConfig');
-export const CSetQoSMsg = root.lookupType('CSetQoSMsg');
-export const CSetTargetFramerateMsg = root.lookupType('CSetTargetFramerateMsg');
-export const CSetTargetBitrateMsg = root.lookupType('CSetTargetBitrateMsg');
-export const CSetActivityMsg = root.lookupType('CSetActivityMsg');
-export const CSetTitleMsg = root.lookupType('CSetTitleMsg');
-export const CPauseMsg = root.lookupType('CPauseMsg');
-export const CResumeMsg = root.lookupType('CResumeMsg');
-export const CStopRequest = root.lookupType('CStopRequest');
-export const CQuitRequest = root.lookupType('CQuitRequest');
-
+export const CRecordedInput = root.lookupType('CRecordedInput');
+export const CRecordedInputStream = root.lookupType('CRecordedInputStream');
+export const CInputTouchFingerDownMsg = root.lookupType('CInputTouchFingerDownMsg');
+export const CInputTouchFingerMotionMsg = root.lookupType('CInputTouchFingerMotionMsg');
+export const CInputTouchFingerUpMsg = root.lookupType('CInputTouchFingerUpMsg');
 export const CInputMouseMotionMsg = root.lookupType('CInputMouseMotionMsg');
 export const CInputMouseWheelMsg = root.lookupType('CInputMouseWheelMsg');
 export const CInputMouseDownMsg = root.lookupType('CInputMouseDownMsg');
@@ -1030,9 +1645,78 @@ export const CInputMouseUpMsg = root.lookupType('CInputMouseUpMsg');
 export const CInputKeyDownMsg = root.lookupType('CInputKeyDownMsg');
 export const CInputKeyUpMsg = root.lookupType('CInputKeyUpMsg');
 export const CInputTextMsg = root.lookupType('CInputTextMsg');
-export const CInputGamepadStateMsg = root.lookupType('CInputGamepadStateMsg');
-
+export const CSetTitleMsg = root.lookupType('CSetTitleMsg');
+export const CSetCaptureSizeMsg = root.lookupType('CSetCaptureSizeMsg');
+export const CSetIconMsg = root.lookupType('CSetIconMsg');
+export const CSetFlashStateMsg = root.lookupType('CSetFlashStateMsg');
+export const CShowCursorMsg = root.lookupType('CShowCursorMsg');
+export const CHideCursorMsg = root.lookupType('CHideCursorMsg');
+export const CSetCursorMsg = root.lookupType('CSetCursorMsg');
+export const CGetCursorImageMsg = root.lookupType('CGetCursorImageMsg');
+export const CSetCursorImageMsg = root.lookupType('CSetCursorImageMsg');
+export const CSetCursorScaleMsg = root.lookupType('CSetCursorScaleMsg');
+export const CVideoDecoderInfoMsg = root.lookupType('CVideoDecoderInfoMsg');
+export const CVideoEncoderInfoMsg = root.lookupType('CVideoEncoderInfoMsg');
+export const CPauseMsg = root.lookupType('CPauseMsg');
+export const CResumeMsg = root.lookupType('CResumeMsg');
+export const CEnableHighResCaptureMsg = root.lookupType('CEnableHighResCaptureMsg');
+export const CDisableHighResCaptureMsg = root.lookupType('CDisableHighResCaptureMsg');
+export const CPauseControllerInputMsg = root.lookupType('CPauseControllerInputMsg');
+export const CResumeControllerInputMsg = root.lookupType('CResumeControllerInputMsg');
+export const CToggleMagnificationMsg = root.lookupType('CToggleMagnificationMsg');
+export const CSetCapslockMsg = root.lookupType('CSetCapslockMsg');
+export const CStreamingKeymapEntry = root.lookupType('CStreamingKeymapEntry');
+export const CStreamingKeymap = root.lookupType('CStreamingKeymap');
+export const CSetKeymapMsg = root.lookupType('CSetKeymapMsg');
+export const CStopRequest = root.lookupType('CStopRequest');
+export const CQuitRequest = root.lookupType('CQuitRequest');
+export const CDeleteCursorMsg = root.lookupType('CDeleteCursorMsg');
+export const CSetStreamingClientConfig = root.lookupType('CSetStreamingClientConfig');
+export const CSetQoSMsg = root.lookupType('CSetQoSMsg');
+export const CSetTargetFramerateMsg = root.lookupType('CSetTargetFramerateMsg');
+export const CSetTargetBitrateMsg = root.lookupType('CSetTargetBitrateMsg');
+export const COverlayEnabledMsg = root.lookupType('COverlayEnabledMsg');
+export const CSetGammaRampMsg = root.lookupType('CSetGammaRampMsg');
+export const CSetActivityMsg = root.lookupType('CSetActivityMsg');
+export const CSystemSuspendMsg = root.lookupType('CSystemSuspendMsg');
+export const CVirtualHereRequestMsg = root.lookupType('CVirtualHereRequestMsg');
+export const CVirtualHereReadyMsg = root.lookupType('CVirtualHereReadyMsg');
+export const CVirtualHereShareDeviceMsg = root.lookupType('CVirtualHereShareDeviceMsg');
+export const CSetSpectatorModeMsg = root.lookupType('CSetSpectatorModeMsg');
 export const CRemoteHIDMsg = root.lookupType('CRemoteHIDMsg');
+export const CTouchConfigActiveMsg = root.lookupType('CTouchConfigActiveMsg');
+export const CGetTouchConfigDataMsg = root.lookupType('CGetTouchConfigDataMsg');
+export const CSetTouchConfigDataMsg = root.lookupType('CSetTouchConfigDataMsg');
+export const CSaveTouchConfigLayoutMsg = root.lookupType('CSaveTouchConfigLayoutMsg');
+export const CTouchActionSetActiveMsg = root.lookupType('CTouchActionSetActiveMsg');
+export const CTouchActionSetLayerAddedMsg = root.lookupType('CTouchActionSetLayerAddedMsg');
+export const CTouchActionSetLayerRemovedMsg = root.lookupType('CTouchActionSetLayerRemovedMsg');
+export const CGetTouchIconDataMsg = root.lookupType('CGetTouchIconDataMsg');
+export const CSetTouchIconDataMsg = root.lookupType('CSetTouchIconDataMsg');
+export const CRemotePlayTogetherGroupUpdateMsg = root.lookupType('CRemotePlayTogetherGroupUpdateMsg');
+export const CSetInputTemporarilyDisabledMsg = root.lookupType('CSetInputTemporarilyDisabledMsg');
+export const CSetQualityOverrideMsg = root.lookupType('CSetQualityOverrideMsg');
+export const CSetBitrateOverrideMsg = root.lookupType('CSetBitrateOverrideMsg');
+export const CShowOnScreenKeyboardMsg = root.lookupType('CShowOnScreenKeyboardMsg');
+export const CControllerPersonalizationUpdateMsg = root.lookupType('CControllerPersonalizationUpdateMsg');
+export const CVRConnectionReady = root.lookupType('CVRConnectionReady');
+export const CCaptureFailedMsg = root.lookupType('CCaptureFailedMsg');
+export const CStreamVideoOverflowMsg = root.lookupType('CStreamVideoOverflowMsg');
+export const CSetSupportedColorspacesMsg = root.lookupType('CSetSupportedColorspacesMsg');
+export const CStreamDataLostMsg = root.lookupType('CStreamDataLostMsg');
+export const CAudioFormat = root.lookupType('CAudioFormat');
+export const CVideoFrameHeader = root.lookupType('CVideoFrameHeader');
+export const CFrameEvent = root.lookupType('CFrameEvent');
+export const CFrameStats = root.lookupType('CFrameStats');
+export const CFrameStatAccumulatedValue = root.lookupType('CFrameStatAccumulatedValue');
+export const CFrameStatsListMsg = root.lookupType('CFrameStatsListMsg');
+export const CStreamingSessionStats = root.lookupType('CStreamingSessionStats');
+export const CDebugDumpMsg = root.lookupType('CDebugDumpMsg');
+export const CLogMsg = root.lookupType('CLogMsg');
+export const CLogUploadMsg = root.lookupType('CLogUploadMsg');
+export const CTransportSignalMsg = root.lookupType('CTransportSignalMsg');
+export const CControllerConfigMsg = root.lookupType('CControllerConfigMsg');
+export const CInputGamepadStateMsg = root.lookupType('CInputGamepadStateMsg');
 export const CHIDDeviceInfo = root.lookupType('CHIDDeviceInfo');
 export const CHIDDeviceInputReport = root.lookupType('CHIDDeviceInputReport');
 export const CHIDMessageToRemote = root.lookupType('CHIDMessageToRemote');
@@ -1065,10 +1749,12 @@ export const messages = {
   CAuthenticationRequestMsg,
   CAuthenticationResponseMsg,
   CKeepAliveMsg,
+  CStartNetworkTestMsg,
   CStreamVideoMode,
   CStreamVideoLimit,
   CStreamingClientCaps,
   CStreamingClientConfig,
+  CStreamingServerConfig,
   CNegotiatedConfig,
   CNegotiationInitMsg,
   CNegotiationSetConfigMsg,
@@ -1077,19 +1763,11 @@ export const messages = {
   CStopAudioDataMsg,
   CStartVideoDataMsg,
   CStopVideoDataMsg,
-  CStreamDataLostMsg,
-  CVideoDecoderInfoMsg,
-  CVideoEncoderInfoMsg,
-  CSetStreamingClientConfig,
-  CSetQoSMsg,
-  CSetTargetFramerateMsg,
-  CSetTargetBitrateMsg,
-  CSetActivityMsg,
-  CSetTitleMsg,
-  CPauseMsg,
-  CResumeMsg,
-  CStopRequest,
-  CQuitRequest,
+  CRecordedInput,
+  CRecordedInputStream,
+  CInputTouchFingerDownMsg,
+  CInputTouchFingerMotionMsg,
+  CInputTouchFingerUpMsg,
   CInputMouseMotionMsg,
   CInputMouseWheelMsg,
   CInputMouseDownMsg,
@@ -1097,8 +1775,78 @@ export const messages = {
   CInputKeyDownMsg,
   CInputKeyUpMsg,
   CInputTextMsg,
-  CInputGamepadStateMsg,
+  CSetTitleMsg,
+  CSetCaptureSizeMsg,
+  CSetIconMsg,
+  CSetFlashStateMsg,
+  CShowCursorMsg,
+  CHideCursorMsg,
+  CSetCursorMsg,
+  CGetCursorImageMsg,
+  CSetCursorImageMsg,
+  CSetCursorScaleMsg,
+  CVideoDecoderInfoMsg,
+  CVideoEncoderInfoMsg,
+  CPauseMsg,
+  CResumeMsg,
+  CEnableHighResCaptureMsg,
+  CDisableHighResCaptureMsg,
+  CPauseControllerInputMsg,
+  CResumeControllerInputMsg,
+  CToggleMagnificationMsg,
+  CSetCapslockMsg,
+  CStreamingKeymapEntry,
+  CStreamingKeymap,
+  CSetKeymapMsg,
+  CStopRequest,
+  CQuitRequest,
+  CDeleteCursorMsg,
+  CSetStreamingClientConfig,
+  CSetQoSMsg,
+  CSetTargetFramerateMsg,
+  CSetTargetBitrateMsg,
+  COverlayEnabledMsg,
+  CSetGammaRampMsg,
+  CSetActivityMsg,
+  CSystemSuspendMsg,
+  CVirtualHereRequestMsg,
+  CVirtualHereReadyMsg,
+  CVirtualHereShareDeviceMsg,
+  CSetSpectatorModeMsg,
   CRemoteHIDMsg,
+  CTouchConfigActiveMsg,
+  CGetTouchConfigDataMsg,
+  CSetTouchConfigDataMsg,
+  CSaveTouchConfigLayoutMsg,
+  CTouchActionSetActiveMsg,
+  CTouchActionSetLayerAddedMsg,
+  CTouchActionSetLayerRemovedMsg,
+  CGetTouchIconDataMsg,
+  CSetTouchIconDataMsg,
+  CRemotePlayTogetherGroupUpdateMsg,
+  CSetInputTemporarilyDisabledMsg,
+  CSetQualityOverrideMsg,
+  CSetBitrateOverrideMsg,
+  CShowOnScreenKeyboardMsg,
+  CControllerPersonalizationUpdateMsg,
+  CVRConnectionReady,
+  CCaptureFailedMsg,
+  CStreamVideoOverflowMsg,
+  CSetSupportedColorspacesMsg,
+  CStreamDataLostMsg,
+  CAudioFormat,
+  CVideoFrameHeader,
+  CFrameEvent,
+  CFrameStats,
+  CFrameStatAccumulatedValue,
+  CFrameStatsListMsg,
+  CStreamingSessionStats,
+  CDebugDumpMsg,
+  CLogMsg,
+  CLogUploadMsg,
+  CTransportSignalMsg,
+  CControllerConfigMsg,
+  CInputGamepadStateMsg,
   CHIDDeviceInfo,
   CHIDDeviceInputReport,
   CHIDMessageToRemote,

@@ -424,6 +424,7 @@
   <!-- Tam Ekran WebRTC Akış Görünümü (Ayrılmış Video + Ses Sinki) -->
   <div class="stream-view" id="streamView">
     <video id="remoteVideo" autoplay playsinline muted></video>
+    <canvas id="webcodecsCanvas" hidden></canvas>
     <audio id="remoteAudio" autoplay></audio>
 
     <div class="audio-overlay" id="audioOverlay" hidden>
@@ -438,8 +439,11 @@
       <p id="movedText">Yayın başka bir cihaza taşındı.</p>
     </div>
     <div class="stream-menu" id="streamMenu" hidden>
-      <button type="button" id="btnStreamResume">Resume</button>
-      <button type="button" id="btnDisconnectMenu">Disconnect</button>
+      <button type="button" id="btnStreamResume">Yayına Dön</button>
+      <button type="button" id="btnStreamKeyboard">Ekran Klavyesi</button>
+      <button type="button" id="btnStreamSpectator">İzleyici Modu: Kapalı</button>
+      <button type="button" id="btnStreamSuspend">PC'yi Uyut</button>
+      <button type="button" id="btnDisconnectMenu">Bağlantıyı Kes</button>
       <p id="streamMenuStats"></p>
     </div>
     <div class="stream-hud">
@@ -515,10 +519,5 @@
   </div>
 
   <script type="module" src="./app.js?v=0.6.2"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    }
-  </script>
 </body>
 </html>

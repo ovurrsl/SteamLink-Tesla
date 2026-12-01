@@ -304,3 +304,95 @@ export class OpusRtpPacketizer {
     return new RtpPacket(header, frame);
   }
 }
+
+/**
+ * Token-bucket IDR / large-frame pacer (P1-1).
+ * Small P-frames (<= burstPackets) emit synchronously with 0ms added delay;
+ * large IDR keyframes are paced at ~1.5x sustained bitrate in 1-2ms intervals
+ * so LTE / Tesla UDP buffers do not overflow on micro-bursts.
+ */
+export class RtpPacer {
+  constructor(options = {}) {
+    this.burstPackets = Math.max(2, options.burstPackets ?? 4);
+    this.burstMultiplier = options.burstMultiplier ?? 1.5;
+    this.minIntervalMs = options.minIntervalMs ?? 1;
+    this.maxIntervalMs = options.maxIntervalMs ?? 3;
+    this.targetBitrateKbps = options.targetBitrateKbps ?? 20000;
+    this._timers = new Set();
+    this._pendingFlush = [];
+  }
+
+  setTargetBitrate(kbps) {
+    if (Number.isFinite(Number(kbps)) && Number(kbps) > 0) {
+      this.targetBitrateKbps = Number(kbps);
+    }
+  }
+
+  flush() {
+    for (const t of this._timers) clearTimeout(t);
+    this._timers.clear();
+    while (this._pendingFlush.length > 0) {
+      const job = this._pendingFlush.shift();
+      job();
+    }
+  }
+
+  stop() {
+    for (const t of this._timers) clearTimeout(t);
+    this._timers.clear();
+    this._pendingFlush = [];
+  }
+
+  enqueue(packets, writeFn, { targetBitrateKbps } = {}) {
+    if (!Array.isArray(packets) || packets.length === 0) return;
+
+    // Flush any tail packets from an older frame first so frame order never inverts
+    if (this._pendingFlush.length > 0) {
+      this.flush();
+    }
+
+    if (packets.length <= this.burstPackets) {
+      for (const pkt of packets) writeFn(pkt);
+      return;
+    }
+
+    const firstEnd = this.burstPackets;
+    for (let i = 0; i < firstEnd; i += 1) {
+      writeFn(packets[i]);
+    }
+
+    const kbps = Math.max(1000, targetBitrateKbps ?? this.targetBitrateKbps);
+    const kbpsBurst = kbps * this.burstMultiplier;
+    let offset = firstEnd;
+    let elapsedMs = 0;
+
+    while (offset < packets.length) {
+      const chunk = packets.slice(offset, offset + this.burstPackets);
+      offset += chunk.length;
+      const chunkBytes = chunk.reduce((acc, p) => acc + (p?.payload?.length || 1200) + 12, 0);
+      const stepMs = Math.max(
+        this.minIntervalMs,
+        Math.min(this.maxIntervalMs, Math.ceil((chunkBytes * 8) / kbpsBurst)),
+      );
+      elapsedMs += stepMs;
+
+      let sent = false;
+      const emitChunk = () => {
+        if (sent) return;
+        sent = true;
+        for (const pkt of chunk) writeFn(pkt);
+      };
+      this._pendingFlush.push(emitChunk);
+
+      const timer = setTimeout(() => {
+        this._timers.delete(timer);
+        const idx = this._pendingFlush.indexOf(emitChunk);
+        if (idx >= 0) this._pendingFlush.splice(idx, 1);
+        emitChunk();
+      }, elapsedMs);
+      if (typeof timer.unref === 'function') timer.unref();
+      this._timers.add(timer);
+    }
+  }
+}
+

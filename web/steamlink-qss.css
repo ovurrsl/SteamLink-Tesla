@@ -460,6 +460,12 @@ html[data-vendor-theme="1"] .qss-header-btn.has-svg:focus-visible {
 .qss-num-input:disabled {
   opacity: 0.45;
 }
+.qss-num-input--wide {
+  width: 110px;
+}
+.qss-bottom-row--end {
+  justify-content: flex-end;
+}
 
 /* Account / Claim compact bar inside Computer Settings */
 .qss-inline-bar {

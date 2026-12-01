@@ -1,10 +1,14 @@
-const CACHE = 'steamlink-shell-v7';
+const CACHE = 'steamlink-shell-v8';
 const SHELL = [
   './',
   './index.html',
   './app.js',
   './theme.js',
   './steamlink-screens.js',
+  './webcodecs-player.js',
+  './probe.html',
+  './probe.js',
+  './probe.css',
   './style.css',
   './home.css',
   './steamlink-qss.css',

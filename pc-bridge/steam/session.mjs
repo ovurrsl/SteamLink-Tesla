@@ -8,8 +8,10 @@ import { EventEmitter } from 'node:events';
 import {
   CAuthenticationRequestMsg,
   CAuthenticationResponseMsg,
+  CCaptureFailedMsg,
   CClientHandshakeMsg,
   CDiscoveryPingRequest,
+  CFrameStatsListMsg,
   CHIDMessageFromRemote,
   CHIDMessageToRemote,
   CInputGamepadStateMsg,
@@ -20,38 +22,64 @@ import {
   CInputMouseUpMsg,
   CInputMouseWheelMsg,
   CInputTextMsg,
+  CInputTouchFingerDownMsg,
+  CInputTouchFingerMotionMsg,
+  CInputTouchFingerUpMsg,
   CKeepAliveMsg,
   CMsgRemoteDeviceProofRequest,
   CMsgRemoteDeviceProofResponse,
   CMsgRemoteDeviceStreamingCancelRequest,
+  CMsgRemoteDeviceStreamingProgress,
   CMsgRemoteDeviceStreamingRequest,
   CMsgRemoteDeviceStreamingResponse,
   CNegotiationCompleteMsg,
   CNegotiationInitMsg,
   CNegotiationSetConfigMsg,
+  CPauseMsg,
   CRemoteHIDMsg,
+  CRemotePlayTogetherGroupUpdateMsg,
+  CResumeMsg,
   CServerHandshakeMsg,
+  CSetActivityMsg,
+  CSetBitrateOverrideMsg,
+  CSetQualityOverrideMsg,
+  CSetSpectatorModeMsg,
   CSetStreamingClientConfig,
+  CSetSupportedColorspacesMsg,
   CSetTargetBitrateMsg,
+  CSetTargetFramerateMsg,
+  CSetTitleMsg,
+  CShowOnScreenKeyboardMsg,
   CStartAudioDataMsg,
   CStartVideoDataMsg,
+  CStopAudioDataMsg,
   CStopRequest,
   CStreamDataLostMsg,
+  CStreamVideoOverflowMsg,
+  CSystemSuspendMsg,
   CVideoDecoderInfoMsg,
+  ECaptureFailedReason,
+  EFrameAccumulatedStat,
   ERemoteClientBroadcastMsg,
   ERemoteDeviceStreamingResult,
   EStreamAudioCodec,
+  EStreamBitrate,
   EStreamChannel,
   EStreamControlMessage,
   EStreamDataMessage,
   EStreamDeviceFormFactor,
   EStreamDiscoveryMessage,
+  EStreamFrameEvent,
+  EStreamFrameResult,
+  EStreamFramerateLimiter,
   EStreamInterface,
   EStreamMouseButton,
   EStreamMouseWheelDirection,
+  EStreamStatsMessage,
   EStreamTransport,
   EStreamVersion,
   EStreamVideoCodec,
+  EStreamingDataType,
   decodeBroadcastPacket,
   decodeMessage,
   encodeBroadcastPacket,
@@ -110,6 +138,57 @@ const PLAINTEXT_CONTROL_TYPES = new Set([
 const STREAMING_RESULT_NAMES = Object.fromEntries(
   Object.entries(ERemoteDeviceStreamingResult).map(([k, v]) => [v, k]),
 );
+
+const STREAMING_RESULT_TR = {
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingSuccess]: 'Başarılı',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingUnauthorized]: 'Yetkisiz cihaz — lütfen PIN ile yeniden eşleştirin',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingScreenLocked]: 'Bilgisayar ekranı kilitli',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingFailed]: 'Yayın başlatılamadı',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingBusy]: 'Steam şu anda meşgul',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingInProgress]: 'Yayın başlatılıyor...',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingCanceled]: 'Yayın isteği iptal edildi',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingDriversNotInstalled]: 'Gerekli ses/görüntü sürücüleri kurulu değil',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingDisabled]: 'Steam Remote Play bilgisayar ayarlarından devre dışı',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingBroadcastingActive]: 'Canlı Steam yayını (Broadcast) aktif olduğu için başlatılamadı',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingVRActive]: 'Bilgisayarda SteamVR oturumu açık',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingPINRequired]: 'Bağlantı için Steam PIN kodu gerekli',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingTransportUnavailable]: 'Aktarım protokolü kullanılamıyor',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingInvisible]: 'Bilgisayar görünmez/çevrimdışı durumda',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingGameLaunchFailed]: 'Oyun başlatılamadı',
+  [ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingSteamVRNotInstalled]: 'SteamVR kurulu değil',
+};
+
+export function streamingResultToTurkish(result) {
+  return STREAMING_RESULT_TR[result] ?? `Bilinmeyen Steam yayın hatası (${result})`;
+}
+
+export function captureFailedReasonToTurkish(reason) {
+  switch (reason) {
+    case ECaptureFailedReason.k_ECaptureFailedReasonPipewireRequired:
+      return 'Görüntü yakalama için PipeWire gerekli.';
+    case ECaptureFailedReason.k_ECaptureFailedReasonPipewirePermissions:
+      return 'PipeWire ekran yakalama izni reddedildi.';
+    case ECaptureFailedReason.k_ECaptureFailedReasonMacOSPermissions:
+      return 'macOS ekran kayıt izni gerekli.';
+    case ECaptureFailedReason.k_ECaptureFailedReasonUnknown:
+      return 'Bilgisayar ekran yakalaması başarısız oldu.';
+    default:
+      return 'Ekran yakalama başlatılamadı.';
+  }
+}
+
+export function framerateLimiterLabels(reasonsMask = 0) {
+  const m = Number(reasonsMask) || 0;
+  const labels = [];
+  if (m & EStreamFramerateLimiter.k_EStreamFramerateSlowCapture) labels.push('yakalama');
+  if (m & EStreamFramerateLimiter.k_EStreamFramerateSlowConvert) labels.push('dönüştürme');
+  if (m & EStreamFramerateLimiter.k_EStreamFramerateSlowEncode) labels.push('kodlama');
+  if (m & EStreamFramerateLimiter.k_EStreamFramerateSlowNetwork) labels.push('ağ');
+  if (m & EStreamFramerateLimiter.k_EStreamFramerateSlowDecode) labels.push('çözme');
+  if (m & EStreamFramerateLimiter.k_EStreamFramerateSlowGame) labels.push('oyun');
+  if (m & EStreamFramerateLimiter.k_EStreamFramerateSlowDisplay) labels.push('ekran');
+  return labels;
+}
 
 // USB HID Usage Page 0x07 Keyboard/Keypad scancodes for browser KeyboardEvent.code
 export const DOM_CODE_TO_HID_SCANCODE = {
@@ -660,7 +739,7 @@ export function requestStream(options) {
 
       if (pkt.msgType === ERemoteClientBroadcastMsg.k_ERemoteDeviceStreamingProgress) {
         try {
-          const prog = decodeMessage(CMsgRemoteDeviceStreamingRequest, pkt.payload);
+          const prog = decodeMessage(CMsgRemoteDeviceStreamingProgress, pkt.payload);
           if (prog.request_id === requestId) {
             onProgress?.({ state: 'progress', progress: prog.progress ?? 0 });
           }
@@ -694,8 +773,10 @@ export function requestStream(options) {
 
       if (result !== ERemoteDeviceStreamingResult.k_ERemoteDeviceStreamingSuccess) {
         const name = STREAMING_RESULT_NAMES[result] ?? `Result(${result})`;
-        const err = new Error(`Steam streaming request failed: ${name}`);
+        const tr = streamingResultToTurkish(result);
+        const err = new Error(`${tr} (${name})`);
         err.streamingResult = result;
+        err.streamingResultName = name;
         fail(err, false);
         return;
       }
@@ -747,19 +828,6 @@ export function requestStream(options) {
 
 /**
  * Pure Node.js Steam Remote Play IHS UDP streaming session.
- *
- * Events:
- * - 'connected' ({ mtu, videoCodec, audioCodec, remoteHid })
- * - 'videoConfig' ({ channel, codec, width, height, codecData })
- * - 'audioConfig' ({ channel, codec, frequency, channels, codecData })
- * - 'video' ({ frameId, timestamp, isKeyFrame, data: Buffer, nals: Buffer[] })
- * - 'nal' ({ frameId, timestamp, isKeyFrame, isLastInFrame, data: Buffer, nalType: number })
- * - 'audio' ({ frameId, timestamp, codec, frequency, channels, data: Buffer })
- * - 'rumble' ({ strong, weak, durationMs })
- * - 'videoStopped' ()
- * - 'audioStopped' ()
- * - 'error' (Error)
- * - 'close' ({ reason })
  */
 export class SteamSession extends EventEmitter {
   constructor(options) {
@@ -772,8 +840,25 @@ export class SteamSession extends EventEmitter {
     this.height = options.height ?? 1080;
     this.framerate = options.framerate ?? 60;
     this.maxBitrateKbps = options.maxBitrateKbps ?? 50000;
+    this.bitrateMode = options.bitrateMode ?? 'adaptive'; // 'adaptive' (desired=0) | 'manual'
+    this.disableClientCursor = options.disableClientCursor ?? true;
+    this.keyframeThrottleMs = options.keyframeThrottleMs ?? 300;
+    this.hostSilenceTimeoutMs = options.hostSilenceTimeoutMs ?? 10000;
+    this.statsIntervalMs = options.statsIntervalMs ?? 1000;
     this.connectTimeoutMs = options.connectTimeoutMs ?? 10000;
     this.keepAliveIntervalMs = options.keepAliveIntervalMs ?? 5000;
+    this.enableHevc = Boolean(options.enableHevc);
+    this.enableAv1 = Boolean(options.enableAv1);
+    this.enableMicrophone = Boolean(options.enableMicrophone);
+    this.qualityPreference = options.qualityPreference ?? 2; // k_EStreamQualityBalanced
+    this.serverConfig = options.serverConfig ?? null;
+    this.supportedVideoCodecs = Array.isArray(options.supportedVideoCodecs) && options.supportedVideoCodecs.length
+      ? [...options.supportedVideoCodecs]
+      : [
+        ...(this.enableAv1 ? [EStreamVideoCodec.k_EStreamVideoCodecAV1] : []),
+        ...(this.enableHevc ? [EStreamVideoCodec.k_EStreamVideoCodecHEVC] : []),
+        EStreamVideoCodec.k_EStreamVideoCodecH264,
+      ];
 
     if (!this.port) throw new Error('SteamSession requires port');
 
@@ -799,6 +884,8 @@ export class SteamSession extends EventEmitter {
     this.videoConfig = null;
     this.audioChannelId = null;
     this.audioConfig = null;
+    this.micChannelId = EStreamChannel.k_EStreamChannelDataChannelStart + 2;
+    this.micStarted = false;
     this.negotiatedConfig = null;
 
     // Video frame assembly state
@@ -815,7 +902,7 @@ export class SteamSession extends EventEmitter {
       lastRecoveryMs: 0,
     };
 
-    // Virtual HID gamepad state
+    // Multi-gamepad Virtual HID state (slots 0..3 -> deviceId 1..4)
     this._hidDeviceId = 1;
     this._hidDeviceOpen = false;
     this._hidReportStarted = false;
@@ -823,10 +910,30 @@ export class SteamSession extends EventEmitter {
     this._controllerProfile = profileForKind('xbox-360');
     this._hidReportLen = 56;
     this._lastGamepadBuf = packGamepadHidReport({});
+    this._hidDevices = new Map(); // slot -> { deviceId, open, started, kind, profile, reportLen, lastBuf }
+    this._announcedSlots = new Set();
+
+    // Frame / network statistics reported on k_EStreamChannelStats at 1Hz (P0-3)
+    this._lastHostPacketAt = Date.now();
+    this._lastKeyframeRequestAt = 0;
+    this._statsWindowStartMs = Date.now();
+    this._stats = {
+      latestFrameId: 0,
+      framesDisplayed: 0,
+      framesDropped: 0,
+      serverBytesWindow: 0,
+      serverBitrateKbps: 0,
+      clientBitrateKbps: 0,
+      linkBandwidthKbps: 0,
+      rttMs: 0,
+      packetLossPct: 0,
+      recentFrames: [],
+    };
 
     this._connectTimer = null;
     this._retransmitTimer = null;
     this._keepAliveTimer = null;
+    this._statsTimer = null;
   }
 
   /**
@@ -893,22 +1000,51 @@ export class SteamSession extends EventEmitter {
   /**
    * Request a fresh keyframe from the Steam host.
    */
-  setControllerProfile(kind) {
+  setControllerProfile(kind, slot = 0) {
     const profile = profileForKind(kind);
-    if (!profile || profile.kind === this._controllerKind) return false;
-    this._controllerKind = profile.kind;
-    this._controllerProfile = profile;
-    this._hidReportLen = profile.reportLength;
-    if (this.state === 'connected' && this.negotiatedConfig?.enable_remote_hid) {
-      this._announceVirtualGamepad();
+    if (!profile) return false;
+    const s = Math.max(0, Math.min(3, Number(slot) || 0));
+    const entry = this._getOrCreateHidSlot(s);
+    const changed = entry.kind !== profile.kind;
+    entry.kind = profile.kind;
+    entry.profile = profile;
+    entry.reportLen = profile.reportLength;
+    if (s === 0) {
+      this._controllerKind = profile.kind;
+      this._controllerProfile = profile;
+      this._hidReportLen = profile.reportLength;
     }
-    return true;
+    if (changed && this.state === 'connected' && this.negotiatedConfig?.enable_remote_hid) {
+      this._announceVirtualGamepad(s);
+    }
+    return changed;
+  }
+
+  _getOrCreateHidSlot(slot = 0) {
+    const s = Math.max(0, Math.min(3, Number(slot) || 0));
+    let entry = this._hidDevices.get(s);
+    if (!entry) {
+      const baseProfile = s === 0 ? this._controllerProfile : profileForKind('xbox-360');
+      entry = {
+        slot: s,
+        deviceId: s + 1,
+        open: false,
+        started: false,
+        kind: baseProfile.kind,
+        profile: baseProfile,
+        reportLen: baseProfile.reportLength || 56,
+        lastBuf: packGamepadHidReport({}),
+      };
+      this._hidDevices.set(s, entry);
+    }
+    return entry;
   }
 
   setTargetBitrate(kbps) {
-    const bitrate = Math.max(500, Math.min(50000, Math.round(Number(kbps) || 0)));
-    if (!bitrate) return false;
-    this.maxBitrateKbps = bitrate;
+    const raw = Number(kbps);
+    if (!Number.isFinite(raw) || raw < 0) return false;
+    const bitrate = raw === 0 ? 0 : Math.max(500, Math.min(50000, Math.round(raw)));
+    if (bitrate > 0) this.maxBitrateKbps = bitrate;
     if (this.state !== 'connected') return false;
     return this._sendControlMessage(
       EStreamControlMessage.k_EStreamControlSetTargetBitrate,
@@ -917,11 +1053,15 @@ export class SteamSession extends EventEmitter {
     );
   }
 
-  applyDisplay({ width, height, bitrateKbps } = {}) {
+  applyDisplay({ width, height, bitrateKbps, bitrateMode } = {}) {
     if (width) this.width = Math.round(width);
     if (height) this.height = Math.round(height);
-    if (bitrateKbps) this.maxBitrateKbps = Math.round(bitrateKbps);
+    if (bitrateKbps !== undefined) this.maxBitrateKbps = Math.round(bitrateKbps);
+    if (bitrateMode) this.bitrateMode = bitrateMode;
     if (this.state !== 'connected') return false;
+    const desiredBitrate = this.bitrateMode === 'adaptive'
+      ? EStreamBitrate.k_EStreamBitrateUnlimited
+      : (this.maxBitrateKbps > 0 ? this.maxBitrateKbps : EStreamBitrate.k_EStreamBitrateAutomatic);
     return this._sendControlMessage(
       EStreamControlMessage.k_EStreamControlSetStreamingClientConfig,
       CSetStreamingClientConfig,
@@ -929,20 +1069,152 @@ export class SteamSession extends EventEmitter {
         config: {
           desired_resolution_x: this.width,
           desired_resolution_y: this.height,
-          desired_bitrate_kbps: this.maxBitrateKbps,
+          desired_framerate_numerator: this.framerate,
+          desired_framerate_denominator: 1,
+          desired_bitrate_kbps: desiredBitrate,
           enable_video_streaming: true,
           enable_audio_streaming: true,
           enable_input_streaming: true,
-          enable_video_hevc: false,
-          enable_video_av1: false,
+          enable_video_hevc: this.enableHevc,
+          enable_video_av1: this.enableAv1,
           enable_video_pyrowave: false,
         },
       },
     );
   }
 
-  requestKeyframe() {
+  pause() {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlPause, CPauseMsg, {});
+  }
+
+  resume() {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlResume, CResumeMsg, {});
+  }
+
+  systemSuspend() {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlSystemSuspend, CSystemSuspendMsg, {});
+  }
+
+  setSpectatorMode(enabled) {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlSetSpectatorMode, CSetSpectatorModeMsg, {
+      enabled: Boolean(enabled),
+    });
+  }
+
+  setQualityOverride(value) {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlSetQualityOverride, CSetQualityOverrideMsg, {
+      value: Math.round(Number(value) || 0),
+    });
+  }
+
+  setBitrateOverride(value) {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlSetBitrateOverride, CSetBitrateOverrideMsg, {
+      value: Math.round(Number(value) || 0),
+    });
+  }
+
+  setSupportedColorspaces(colorspaces = [3]) {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(
+      EStreamControlMessage.k_EStreamControlSetSupportedColorspaces,
+      CSetSupportedColorspacesMsg,
+      { supported_colorspaces: colorspaces },
+    );
+  }
+
+  applyServerConfig(serverConfig = {}) {
+    this.serverConfig = { ...(this.serverConfig || {}), ...serverConfig };
+    const payload = encodeMessage(CStreamingServerConfig, {
+      host_play_audio: serverConfig.hostPlayAudio === 'always'
+        ? EStreamHostPlayAudioPreference.k_EStreamHostPlayAudioAlways
+        : EStreamHostPlayAudioPreference.k_EStreamHostPlayAudioDefault,
+      custom_display_device: serverConfig.customDisplayDevice || undefined,
+      display_resolution_setting: serverConfig.displayResolutionSetting
+        ?? EStreamHostDisplaySetting.k_EStreamHostDisplaySettingClient,
+      custom_display_resolution_x: serverConfig.customResolutionX || this.width,
+      custom_display_resolution_y: serverConfig.customResolutionY || this.height,
+      display_refresh_rate_setting: serverConfig.displayRefreshRateSetting
+        ?? EStreamHostDisplaySetting.k_EStreamHostDisplaySettingClient,
+      custom_display_refresh_rate: serverConfig.customRefreshRate ? String(serverConfig.customRefreshRate) : undefined,
+    });
+    return payload;
+  }
+
+  /**
+   * Record real-time WebRTC link/decoder telemetry for Steam stats channel reporting (P0-3).
+   */
+  recordClientMetrics({ rttMs, packetLossPct, linkBandwidthKbps, clientBitrateKbps } = {}) {
+    if (Number.isFinite(Number(rttMs))) this._stats.rttMs = Math.max(0, Number(rttMs));
+    if (Number.isFinite(Number(packetLossPct))) this._stats.packetLossPct = Math.max(0, Math.min(100, Number(packetLossPct)));
+    if (Number.isFinite(Number(linkBandwidthKbps))) this._stats.linkBandwidthKbps = Math.max(0, Number(linkBandwidthKbps));
+    if (Number.isFinite(Number(clientBitrateKbps))) this._stats.clientBitrateKbps = Math.max(0, Number(clientBitrateKbps));
+  }
+
+  /**
+   * Build and send CFrameStatsListMsg over k_EStreamChannelStats (channel 2) using 16.16 fixed-point
+   * timestamps and stats 14..18 (never NetworkDurationMS stat 6 due to clock skew).
+   */
+  sendStatsList() {
+    if (this.state !== 'connected' || !this.sock) return false;
+    const nowMs = Date.now();
+    const elapsedSec = Math.max(0.2, (nowMs - this._statsWindowStartMs) / 1000);
+    const serverBitrateKbps = Math.round((this._stats.serverBytesWindow * 8) / elapsedSec / 1000);
+    this._stats.serverBitrateKbps = serverBitrateKbps;
+    this._stats.serverBytesWindow = 0;
+    this._statsWindowStartMs = nowMs;
+
+    const totalFrames = this._stats.framesDisplayed + this._stats.framesDropped;
+    const clientBitrate = this._stats.clientBitrateKbps || serverBitrateKbps;
+    const linkBw = this._stats.linkBandwidthKbps || this.maxBitrateKbps || 35000;
+    const lossPct = this._stats.packetLossPct
+      || (totalFrames > 0 ? Math.round((this._stats.framesDropped / totalFrames) * 1000) / 10 : 0);
+
+    const frameStats = this._stats.recentFrames.splice(0, 12);
+    const protoBytes = encodeMessage(CFrameStatsListMsg, {
+      data_type: EStreamingDataType.k_EStreamingVideoData,
+      stats: frameStats,
+      accumulated_stats: [
+        { stat_type: EFrameAccumulatedStat.k_EFrameStatPingTimeMS, count: 1, average: this._stats.rttMs || 0, stddev: 0 },
+        { stat_type: EFrameAccumulatedStat.k_EFrameStatServerBitrateKbitPerSec, count: 1, average: serverBitrateKbps, stddev: 0 },
+        { stat_type: EFrameAccumulatedStat.k_EFrameStatClientBitrateKbitPerSec, count: 1, average: clientBitrate, stddev: 0 },
+        { stat_type: EFrameAccumulatedStat.k_EFrameStatLinkBandwidthKbitPerSec, count: 1, average: linkBw, stddev: 0 },
+        { stat_type: EFrameAccumulatedStat.k_EFrameStatPacketLossPercentage, count: 1, average: lossPct, stddev: 0 },
+      ],
+      latest_frame_id: this._stats.latestFrameId,
+    });
+
+    const body = Buffer.concat([
+      Buffer.from([EStreamStatsMessage.k_EStreamStatsFrameEvents]),
+      protoBytes,
+    ]);
+    const channelId = EStreamChannel.k_EStreamChannelStats;
+    const packetId = this._nextPacketId(channelId);
+    const pkt = serializeSessionPacket({
+      hasCrc: this.crcRequired,
+      type: PacketType.Unreliable,
+      srcConnectionId: this.connectionId,
+      dstConnectionId: this.hostConnectionId,
+      channelId,
+      fragmentId: 0,
+      packetId,
+    }, body);
+    this._sendRaw(pkt);
+    return true;
+  }
+
+  requestKeyframe({ force = false } = {}) {
     if (this.videoChannelId === null || this.state !== 'connected') return false;
+    const now = Date.now();
+    if (!force && this.keyframeThrottleMs > 0 && now - this._lastKeyframeRequestAt < this.keyframeThrottleMs) {
+      return false;
+    }
+    this._lastKeyframeRequestAt = now;
     const body = Buffer.concat([
       Buffer.from([EStreamDataMessage.k_EStreamDataLost]),
       encodeMessage(CStreamDataLostMsg, {}),
@@ -963,32 +1235,40 @@ export class SteamSession extends EventEmitter {
 
   /**
    * Send gamepad state (accepts W3C Gamepad API { buttons, axes } or Steam mask/axes).
-   * Uses RemoteHID if negotiated & opened, otherwise falls back to CInputGamepadStateMsg.
+   * Supports multi-gamepad slots 0..3 via RemoteHID or CInputGamepadStateMsg fallback.
    */
   sendGamepadState(gamepadState) {
     if (this.state !== 'connected') return false;
+    const slot = Math.max(0, Math.min(3, Number(gamepadState?.slot ?? gamepadState?.controllerId ?? 0) || 0));
+    const entry = this._getOrCreateHidSlot(slot);
     const kind = gamepadState?.kind;
-    if (kind) this.setControllerProfile(kind);
-    const sony = kind === 'dualsense' || kind === 'ds4';
-    const reportBuf = sony ? packConsoleHidReport(kind, gamepadState) : packGamepadHidReport(gamepadState);
-    this._lastGamepadBuf = reportBuf;
-    const reportLen = sony ? reportBuf.length : Math.min(this._hidReportLen, reportBuf.length);
+    if (kind) this.setControllerProfile(kind, slot);
+    const sony = entry.kind === 'dualsense' || entry.kind === 'ds4';
+    const reportBuf = sony ? packConsoleHidReport(entry.kind, gamepadState) : packGamepadHidReport(gamepadState);
+    entry.lastBuf = reportBuf;
+    if (slot === 0) this._lastGamepadBuf = reportBuf;
+    const reportLen = sony ? reportBuf.length : Math.min(entry.reportLen, reportBuf.length);
 
-    if (this.negotiatedConfig?.enable_remote_hid && this._hidDeviceOpen) {
-      const hidFromRemote = encodeMessage(CHIDMessageFromRemote, {
-        reports: {
-          device_reports: [
-            {
-              device: this._hidDeviceId,
-              reports: [{ full_report: reportBuf.subarray(0, reportLen) }],
-            },
-          ],
-        },
-      });
-      return this._sendControlMessage(EStreamControlMessage.k_EStreamControlRemoteHID, CRemoteHIDMsg, {
-        data: hidFromRemote,
-        active_input: true,
-      });
+    if (this.negotiatedConfig?.enable_remote_hid) {
+      if (!this._announcedSlots.has(slot)) {
+        this._announceVirtualGamepad(slot);
+      }
+      if (entry.open) {
+        const hidFromRemote = encodeMessage(CHIDMessageFromRemote, {
+          reports: {
+            device_reports: [
+              {
+                device: entry.deviceId,
+                reports: [{ full_report: reportBuf.subarray(0, reportLen) }],
+              },
+            ],
+          },
+        });
+        return this._sendControlMessage(EStreamControlMessage.k_EStreamControlRemoteHID, CRemoteHIDMsg, {
+          data: hidFromRemote,
+          active_input: true,
+        });
+      }
     }
 
     // Direct CInputGamepadStateMsg fallback
@@ -997,7 +1277,7 @@ export class SteamSession extends EventEmitter {
       EStreamControlMessage.k_EStreamControlInputGamepadEvent_OBSOLETE,
       CInputGamepadStateMsg,
       {
-        controller_id: 0,
+        controller_id: slot,
         buttons,
         left_stick_x: reportBuf.readInt16LE(0),
         left_stick_y: reportBuf.readInt16LE(2),
@@ -1007,6 +1287,74 @@ export class SteamSession extends EventEmitter {
         right_trigger: reportBuf.readInt16LE(10),
       },
     );
+  }
+
+  sendTouchFingerDown(fingerId, x, y) {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlInputTouchFingerDown, CInputTouchFingerDownMsg, {
+      fingerid: String(fingerId ?? 0),
+      x_normalized: Number(x) || 0,
+      y_normalized: Number(y) || 0,
+    });
+  }
+
+  sendTouchFingerMotion(fingerId, x, y) {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlInputTouchFingerMotion, CInputTouchFingerMotionMsg, {
+      fingerid: String(fingerId ?? 0),
+      x_normalized: Number(x) || 0,
+      y_normalized: Number(y) || 0,
+    });
+  }
+
+  sendTouchFingerUp(fingerId, x, y, canceled = false) {
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlInputTouchFingerUp, CInputTouchFingerUpMsg, {
+      fingerid: String(fingerId ?? 0),
+      x_normalized: Number(x) || 0,
+      y_normalized: Number(y) || 0,
+      canceled: Boolean(canceled),
+    });
+  }
+
+  startMicrophone({ frequency = 48000, channels = 1 } = {}) {
+    if (this.state !== 'connected') return false;
+    this.micStarted = true;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlStartMicrophoneData, CStartAudioDataMsg, {
+      channel: this.micChannelId,
+      codec: EStreamAudioCodec.k_EStreamAudioCodecOpus,
+      frequency,
+      channels,
+    });
+  }
+
+  sendMicrophoneData(opusFrame, { frameId = 0 } = {}) {
+    if (this.state !== 'connected' || !this.micStarted || !opusFrame?.length) return false;
+    const hdr = Buffer.allocUnsafe(13);
+    hdr[0] = EStreamDataMessage.k_EStreamDataPacket;
+    hdr.writeUInt16LE(frameId & 0xffff, 1);
+    hdr.writeUInt32LE(getStreamTimestamp1616(), 3);
+    hdr.fill(0, 7, 13);
+    const body = Buffer.concat([hdr, Buffer.from(opusFrame)]);
+    const packetId = this._nextPacketId(this.micChannelId);
+    const pkt = serializeSessionPacket({
+      hasCrc: this.crcRequired,
+      type: PacketType.Unreliable,
+      srcConnectionId: this.connectionId,
+      dstConnectionId: this.hostConnectionId,
+      channelId: this.micChannelId,
+      fragmentId: 0,
+      packetId,
+    }, body);
+    this._sendRaw(pkt);
+    return true;
+  }
+
+  stopMicrophone() {
+    if (!this.micStarted) return false;
+    this.micStarted = false;
+    if (this.state !== 'connected') return false;
+    return this._sendControlMessage(EStreamControlMessage.k_EStreamControlStopMicrophoneData, CStopAudioDataMsg, {});
   }
 
   /**
@@ -1125,9 +1473,11 @@ export class SteamSession extends EventEmitter {
     if (this._connectTimer) clearInterval(this._connectTimer);
     if (this._retransmitTimer) clearInterval(this._retransmitTimer);
     if (this._keepAliveTimer) clearInterval(this._keepAliveTimer);
+    if (this._statsTimer) clearInterval(this._statsTimer);
     this._connectTimer = null;
     this._retransmitTimer = null;
     this._keepAliveTimer = null;
+    this._statsTimer = null;
     this.outgoingReliable.clear();
 
     if (sock) {
@@ -1322,6 +1672,7 @@ export class SteamSession extends EventEmitter {
     const pkt = parseSessionPacket(raw);
     if (!pkt) return;
 
+    this._lastHostPacketAt = Date.now();
     const { header, body } = pkt;
 
     // Unconnected MTU discovery ping
@@ -1621,57 +1972,69 @@ export class SteamSession extends EventEmitter {
         if (this.state !== 'negotiating') return;
         const init = decodeMessage(CNegotiationInitMsg, payload);
         const supportedAudio = Array.isArray(init.supported_audio_codecs) ? init.supported_audio_codecs : [];
+        const supportedVideo = Array.isArray(init.supported_video_codecs) ? init.supported_video_codecs : [];
         const selectedAudioCodec =
           supportedAudio.length === 0 || supportedAudio.includes(EStreamAudioCodec.k_EStreamAudioCodecOpus)
             ? EStreamAudioCodec.k_EStreamAudioCodecOpus
             : supportedAudio[0];
+        let selectedVideoCodec = EStreamVideoCodec.k_EStreamVideoCodecH264;
+        if (supportedVideo.length > 0) {
+          const preferred = this.supportedVideoCodecs.find((c) => supportedVideo.includes(c));
+          if (preferred) selectedVideoCodec = preferred;
+        }
         const config = {
           reliable_data: Boolean(init.reliable_data),
           selected_audio_codec: selectedAudioCodec,
-          selected_video_codec: EStreamVideoCodec.k_EStreamVideoCodecH264,
+          selected_video_codec: selectedVideoCodec,
           enable_remote_hid: Boolean(init.supports_remote_hid ?? true),
-          enable_touch_input: false,
-          disable_client_cursor: false,
+          enable_touch_input: Boolean(init.supports_touch_input),
+          disable_client_cursor: Boolean(this.disableClientCursor),
         };
         this.negotiatedConfig = config;
+        const desiredBitrate = this.bitrateMode === 'adaptive'
+          ? EStreamBitrate.k_EStreamBitrateUnlimited
+          : (this.maxBitrateKbps > 0 ? this.maxBitrateKbps : EStreamBitrate.k_EStreamBitrateAutomatic);
+        const capKbps = this.maxBitrateKbps > 0 ? this.maxBitrateKbps : 35000;
         this._sendControlMessage(
           EStreamControlMessage.k_EStreamControlNegotiationSetConfig,
           CNegotiationSetConfigMsg,
           {
             config,
             streaming_client_config: {
-              quality: 2, // Balanced
+              quality: this.qualityPreference,
               desired_resolution_x: this.width,
               desired_resolution_y: this.height,
               desired_framerate_numerator: this.framerate,
               desired_framerate_denominator: 1,
-              desired_bitrate_kbps: this.maxBitrateKbps > 0 ? this.maxBitrateKbps : -1,
+              desired_bitrate_kbps: desiredBitrate,
               enable_hardware_decoding: true,
               enable_performance_overlay: false,
               enable_video_streaming: true,
               enable_audio_streaming: true,
               enable_input_streaming: true,
               audio_channels: 2,
-              enable_video_hevc: false,
+              enable_video_hevc: this.enableHevc,
               enable_performance_icons: false,
-              enable_microphone_streaming: false,
+              enable_microphone_streaming: this.enableMicrophone,
               enable_audio_uncompressed: false,
               enable_unreliable_fec: false,
-              enable_video_av1: false,
+              enable_video_av1: this.enableAv1,
               enable_video_pyrowave: false,
             },
             streaming_client_caps: {
               system_info: 'SteamLink-Tesla Node.js Bridge',
-              maximum_decode_bitrate_kbps: this.maxBitrateKbps,
-              maximum_burst_bitrate_kbps: this.maxBitrateKbps,
-              disable_client_cursor: false,
+              system_can_suspend: true,
+              maximum_decode_bitrate_kbps: capKbps,
+              maximum_burst_bitrate_kbps: Math.round(capKbps * 1.5),
+              disable_client_cursor: Boolean(this.disableClientCursor),
               form_factor: EStreamDeviceFormFactor.k_EStreamDeviceFormFactorComputer,
+              has_on_screen_keyboard: true,
               supported_colorspaces: [3], // BT709
               supported_audio_codecs: [
                 EStreamAudioCodec.k_EStreamAudioCodecOpus,
                 EStreamAudioCodec.k_EStreamAudioCodecRaw,
               ],
-              supported_video_codecs: [EStreamVideoCodec.k_EStreamVideoCodecH264],
+              supported_video_codecs: this.supportedVideoCodecs,
             },
           },
         );
@@ -1692,13 +2055,14 @@ export class SteamSession extends EventEmitter {
         );
         this._startKeepAlive();
         if (this.negotiatedConfig?.enable_remote_hid) {
-          this._announceVirtualGamepad();
+          this._announceVirtualGamepad(0);
         }
         this.emit('connected', {
           mtu: this.mtu,
           videoCodec: this.negotiatedConfig?.selected_video_codec ?? EStreamVideoCodec.k_EStreamVideoCodecH264,
           audioCodec: this.negotiatedConfig?.selected_audio_codec ?? EStreamAudioCodec.k_EStreamAudioCodecOpus,
           remoteHid: Boolean(this.negotiatedConfig?.enable_remote_hid),
+          disableClientCursor: Boolean(this.negotiatedConfig?.disable_client_cursor ?? this.disableClientCursor),
         });
         break;
       }
@@ -1762,6 +2126,79 @@ export class SteamSession extends EventEmitter {
         break;
       }
 
+      case EStreamControlMessage.k_EStreamControlSetTitle: {
+        try {
+          const msg = decodeMessage(CSetTitleMsg, payload);
+          this.emit('title', { title: msg.text || '' });
+        } catch {}
+        break;
+      }
+
+      case EStreamControlMessage.k_EStreamControlSetActivity: {
+        try {
+          const msg = decodeMessage(CSetActivityMsg, payload);
+          this.emit('activity', {
+            activity: msg.activity,
+            appid: msg.appid ?? 0,
+            gameid: msg.gameid ?? '0',
+            gameName: msg.game_name || '',
+          });
+        } catch {}
+        break;
+      }
+
+      case EStreamControlMessage.k_EStreamControlSetTargetFramerate: {
+        try {
+          const msg = decodeMessage(CSetTargetFramerateMsg, payload);
+          this.emit('targetFramerate', {
+            framerate: msg.framerate ?? 60,
+            reasons: msg.reasons ?? 0,
+            reasonLabels: framerateLimiterLabels(msg.reasons ?? 0),
+          });
+        } catch {}
+        break;
+      }
+
+      case EStreamControlMessage.k_EStreamControlVideoOverflow: {
+        try {
+          const msg = decodeMessage(CStreamVideoOverflowMsg, payload);
+          this.emit('videoOverflow', {
+            firstFrameId: msg.first_frame_id ?? 0,
+            lastFrameId: msg.last_frame_id ?? 0,
+          });
+          this.requestKeyframe();
+        } catch {}
+        break;
+      }
+
+      case EStreamControlMessage.k_EStreamControlCaptureFailed: {
+        try {
+          const msg = decodeMessage(CCaptureFailedMsg, payload);
+          const reason = msg.reason ?? ECaptureFailedReason.k_ECaptureFailedReasonUnknown;
+          this.emit('captureFailed', {
+            reason,
+            message: captureFailedReasonToTurkish(reason),
+          });
+        } catch {}
+        break;
+      }
+
+      case EStreamControlMessage.k_EStreamControlShowOnScreenKeyboard: {
+        try {
+          decodeMessage(CShowOnScreenKeyboardMsg, payload);
+        } catch {}
+        this.emit('showKeyboard', {});
+        break;
+      }
+
+      case EStreamControlMessage.k_EStreamControlRemotePlayTogetherGroupUpdate: {
+        try {
+          const msg = decodeMessage(CRemotePlayTogetherGroupUpdateMsg, payload);
+          this.emit('remotePlayTogether', msg);
+        } catch {}
+        break;
+      }
+
       case EStreamControlMessage.k_EStreamControlRemoteHID: {
         try {
           const wrapper = decodeMessage(CRemoteHIDMsg, payload);
@@ -1789,41 +2226,89 @@ export class SteamSession extends EventEmitter {
 
   _startKeepAlive() {
     if (this._keepAliveTimer) clearInterval(this._keepAliveTimer);
+    if (this._statsTimer) clearInterval(this._statsTimer);
+    this._lastHostPacketAt = Date.now();
+
+    const watchdogMs = Math.min(this.keepAliveIntervalMs, 2000);
+    let lastPingAt = 0;
     this._keepAliveTimer = setInterval(() => {
-      if (this.state === 'connected') {
+      if (this.state !== 'connected') return;
+      const now = Date.now();
+      if (this.hostSilenceTimeoutMs > 0 && now - this._lastHostPacketAt > this.hostSilenceTimeoutMs) {
+        this.emit('hostSilence', { silentMs: now - this._lastHostPacketAt });
+        this.close('host_silence_timeout');
+        return;
+      }
+      if (now - lastPingAt >= this.keepAliveIntervalMs) {
+        lastPingAt = now;
         this._sendControlMessage(EStreamControlMessage.k_EStreamControlKeepAlive, CKeepAliveMsg, {});
       }
-    }, this.keepAliveIntervalMs);
+    }, watchdogMs);
     if (typeof this._keepAliveTimer.unref === 'function') this._keepAliveTimer.unref();
+
+    if (this.statsIntervalMs > 0) {
+      this._statsTimer = setInterval(() => {
+        if (this.state === 'connected') {
+          this.sendStatsList();
+        }
+      }, this.statsIntervalMs);
+      if (typeof this._statsTimer.unref === 'function') this._statsTimer.unref();
+    }
   }
 
-  _announceVirtualGamepad() {
+  _announceVirtualGamepad(slot = 0) {
+    const s = Math.max(0, Math.min(3, Number(slot) || 0));
+    this._getOrCreateHidSlot(s);
+    this._announcedSlots.add(s);
+
+    const devices = [];
+    for (const activeSlot of [...this._announcedSlots].sort((a, b) => a - b)) {
+      const entry = this._getOrCreateHidSlot(activeSlot);
+      devices.push({
+        location: 0, // k_EDeviceLocationLocal
+        path: `steamlink-tesla://gamepad/${activeSlot}`,
+        vendor_id: entry.profile.vendorId,
+        product_id: entry.profile.productId,
+        serial_number: `${entry.profile.serial}-${activeSlot}`,
+        release_number: 0x0110,
+        manufacturer_string: entry.profile.manufacturer,
+        product_string: entry.profile.product,
+        usage_page: 1,
+        usage: 5,
+        interface_number: -1,
+        ostype: 16, // Windows
+        is_generic_gamepad: entry.profile.generic,
+        caps_bits: 0x8343ff,
+      });
+    }
+
     const hidFromRemote = encodeMessage(CHIDMessageFromRemote, {
-      update_device_list: {
-        devices: [
-          {
-            location: 0, // k_EDeviceLocationLocal
-            path: 'steamlink-tesla://gamepad/0',
-            vendor_id: this._controllerProfile.vendorId,
-            product_id: this._controllerProfile.productId,
-            serial_number: this._controllerProfile.serial,
-            release_number: 0x0110,
-            manufacturer_string: this._controllerProfile.manufacturer,
-            product_string: this._controllerProfile.product,
-            usage_page: 1,
-            usage: 5,
-            interface_number: -1,
-            ostype: 16, // Windows
-            is_generic_gamepad: this._controllerProfile.generic,
-            caps_bits: 0x8343ff,
-          },
-        ],
-      },
+      update_device_list: { devices },
     });
     this._sendControlMessage(EStreamControlMessage.k_EStreamControlRemoteHID, CRemoteHIDMsg, {
       data: hidFromRemote,
       active_input: false,
     });
+  }
+
+  _findSlotByDeviceCommand(cmdDeviceId) {
+    if (cmdDeviceId >= 1 && cmdDeviceId <= 4) {
+      return this._getOrCreateHidSlot(cmdDeviceId - 1);
+    }
+    return this._getOrCreateHidSlot(0);
+  }
+
+  _findSlotForOpenPath(openCmd) {
+    const pathStr = openCmd?.info?.path || '';
+    const match = /gamepad\/(\d+)/.exec(pathStr);
+    if (match) {
+      return this._getOrCreateHidSlot(Number(match[1]));
+    }
+    for (const s of [0, 1, 2, 3]) {
+      const entry = this._hidDevices.get(s);
+      if (entry && !entry.open) return entry;
+    }
+    return this._getOrCreateHidSlot(0);
   }
 
   _handleHidToRemote(cmd) {
@@ -1839,28 +2324,39 @@ export class SteamSession extends EventEmitter {
     };
 
     if (cmd.device_open) {
-      this._hidDeviceOpen = true;
-      sendResponse(this._hidDeviceId);
+      const entry = this._findSlotForOpenPath(cmd.device_open);
+      entry.open = true;
+      if (entry.slot === 0) this._hidDeviceOpen = true;
+      sendResponse(entry.deviceId);
     } else if (cmd.device_close) {
-      this._hidDeviceOpen = false;
-      this._hidReportStarted = false;
+      const entry = this._findSlotByDeviceCommand(cmd.device_close.device);
+      entry.open = false;
+      entry.started = false;
+      if (entry.slot === 0) {
+        this._hidDeviceOpen = false;
+        this._hidReportStarted = false;
+      }
       sendResponse(0);
     } else if (cmd.device_get_vendor_string) {
-      sendResponse(0, Buffer.from(`${this._controllerProfile.manufacturer}\0`, 'utf8'));
+      const entry = this._findSlotByDeviceCommand(cmd.device_get_vendor_string.device);
+      sendResponse(0, Buffer.from(`${entry.profile.manufacturer}\0`, 'utf8'));
     } else if (cmd.device_get_product_string) {
-      sendResponse(0, Buffer.from(`${this._controllerProfile.product}\0`, 'utf8'));
+      const entry = this._findSlotByDeviceCommand(cmd.device_get_product_string.device);
+      sendResponse(0, Buffer.from(`${entry.profile.product}\0`, 'utf8'));
     } else if (cmd.device_get_serial_number_string) {
-      sendResponse(0, Buffer.from(`${this._controllerProfile.serial}\0`, 'utf8'));
+      const entry = this._findSlotByDeviceCommand(cmd.device_get_serial_number_string.device);
+      sendResponse(0, Buffer.from(`${entry.profile.serial}-${entry.slot}\0`, 'utf8'));
     } else if (cmd.device_get_feature_report) {
       const req = cmd.device_get_feature_report;
+      const entry = this._findSlotByDeviceCommand(req.device);
       const reportNum = req.report_number?.[0] ?? 0;
       const len = Math.min(21, Math.max(1, req.length ?? 21));
       const payload = Buffer.alloc(21);
       payload[0] = reportNum;
-      if (reportNum === 0x04 && this._controllerProfile.xinput) {
+      if (reportNum === 0x04 && entry.profile.xinput) {
         payload[1] = 1;
         payload[2] = 1;
-        payload.writeInt32LE(this._controllerProfile.controllerType || 31, 3);
+        payload.writeInt32LE(entry.profile.controllerType || 31, 3);
         payload.writeUInt32LE(0x0f, 7);
       } else if (reportNum === 0x02) {
         payload[1] = 4; // Wired power
@@ -1869,14 +2365,20 @@ export class SteamSession extends EventEmitter {
       }
       sendResponse(0, payload.subarray(0, len));
     } else if (cmd.device_start_input_reports) {
-      const requested = cmd.device_start_input_reports.length ?? this._controllerProfile.reportLength;
-      const cap = this._controllerProfile.reportLength || 56;
-      this._hidReportLen = requested > 0 ? Math.min(requested, cap) : cap;
-      this._hidReportStarted = true;
+      const entry = this._findSlotByDeviceCommand(cmd.device_start_input_reports.device);
+      const requested = cmd.device_start_input_reports.length ?? entry.profile.reportLength;
+      const cap = entry.profile.reportLength || 56;
+      entry.reportLen = requested > 0 ? Math.min(requested, cap) : cap;
+      entry.started = true;
+      if (entry.slot === 0) {
+        this._hidReportLen = entry.reportLen;
+        this._hidReportStarted = true;
+      }
       sendResponse(0);
-      this._sendHidFullReport();
+      this._sendHidFullReport(entry.slot);
     } else if (cmd.device_request_full_report) {
-      this._sendHidFullReport();
+      const entry = this._findSlotByDeviceCommand(cmd.device_request_full_report.device);
+      this._sendHidFullReport(entry.slot);
     } else if (cmd.device_set_rumble) {
       const r = cmd.device_set_rumble;
       const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
@@ -1903,14 +2405,15 @@ export class SteamSession extends EventEmitter {
     }
   }
 
-  _sendHidFullReport() {
-    if (!this._hidDeviceOpen) return;
+  _sendHidFullReport(slot = 0) {
+    const entry = this._getOrCreateHidSlot(slot);
+    if (!entry.open) return;
     const hidFromRemote = encodeMessage(CHIDMessageFromRemote, {
       reports: {
         device_reports: [
           {
-            device: this._hidDeviceId,
-            reports: [{ full_report: this._lastGamepadBuf.subarray(0, this._hidReportLen) }],
+            device: entry.deviceId,
+            reports: [{ full_report: entry.lastBuf.subarray(0, entry.reportLen) }],
           },
         ],
       },
@@ -1985,6 +2488,7 @@ export class SteamSession extends EventEmitter {
     }
 
     if (vs.expectedSequence !== null && sequence !== (vs.expectedSequence & 0xffff)) {
+      this._stats.framesDropped += 1;
       const now = Date.now();
       if (now - vs.lastRecoveryMs > 150) {
         vs.lastRecoveryMs = now;
@@ -2004,6 +2508,7 @@ export class SteamSession extends EventEmitter {
       try {
         fragData = symmetricDecryptWithIV(fragData, Buffer.alloc(16, 0), this.sessionKey);
       } catch {
+        this._stats.framesDropped += 1;
         const now = Date.now();
         if (now - vs.lastRecoveryMs > 150) {
           vs.lastRecoveryMs = now;
@@ -2017,6 +2522,7 @@ export class SteamSession extends EventEmitter {
     if (subFrameEnd !== 0) {
       if (subFrameStart !== vs.expectedSubFrameStart) {
         // Out-of-order subframe gap: reset current frame and wait for keyframe
+        this._stats.framesDropped += 1;
         vs.frameStarted = false;
         vs.chunks = [];
         vs.tailHistory = [0, 0, 0];
@@ -2052,10 +2558,32 @@ export class SteamSession extends EventEmitter {
       vs.tailHistory = [0, 0, 0];
       vs.expectedSubFrameStart = 0;
 
+      this._stats.latestFrameId = frameId;
+      this._stats.framesDisplayed += 1;
+      this._stats.serverBytesWindow += frameBuf.length;
+      if (this._stats.recentFrames.length < 24) {
+        const ts16 = getStreamTimestamp1616();
+        this._stats.recentFrames.push({
+          frame_id: frameId,
+          result: EStreamFrameResult.k_EStreamFrameResultDisplayed,
+          ping_time: this._stats.rttMs || 0,
+          server_bitrate: this._stats.serverBitrateKbps || 0,
+          client_bitrate: this._stats.clientBitrateKbps || 0,
+          link_bandwidth: this._stats.linkBandwidthKbps || this.maxBitrateKbps || 35000,
+          packet_loss: this._stats.packetLossPct || 0,
+          frame_size: frameBuf.length,
+          events: [
+            { event_id: EStreamFrameEvent.k_EStreamFrameEventRecv, timestamp: ts16 },
+            { event_id: EStreamFrameEvent.k_EStreamFrameEventComplete, timestamp: ts16 },
+          ],
+        });
+      }
+
       this.emit('video', {
         frameId,
         timestamp,
         isKeyFrame: completedKey,
+        codec: this.videoConfig?.codec ?? EStreamVideoCodec.k_EStreamVideoCodecH264,
         data: frameBuf,
         nals,
       });
