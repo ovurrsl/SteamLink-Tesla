@@ -10,6 +10,12 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { brotliCompress, gzip } from 'node:zlib';
+
+const brotliAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.svg', '.json', '.webmanifest']);
 import {
   BRIDGE_TOKEN_RE,
   CLAIM_CODE_RE,
@@ -755,15 +761,30 @@ export function createServer(options = {}) {
     try {
       const data = await fs.readFile(fullPath);
       const ext = path.extname(fullPath);
+      const isImmutable = (url.searchParams.has('v') || rel.startsWith('/vendor-steamlink/'))
+        && rel !== '/index.html'
+        && rel !== '/sw.js';
       const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': isImmutable ? 'public, max-age=31536000, immutable' : 'no-cache',
       };
       if (ext === '.html') {
         headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
       }
+      let body = data;
+      if (COMPRESSIBLE_EXTS.has(ext) && data.length >= 256) {
+        const ae = String(req.headers['accept-encoding'] || '');
+        headers.Vary = 'Accept-Encoding';
+        if (/\bbr\b/i.test(ae)) {
+          body = await brotliAsync(data);
+          headers['Content-Encoding'] = 'br';
+        } else if (/\bgzip\b/i.test(ae)) {
+          body = await gzipAsync(data);
+          headers['Content-Encoding'] = 'gzip';
+        }
+      }
       res.writeHead(200, headers);
-      return res.end(data);
+      return res.end(body);
     } catch {
       return res.writeHead(404).end('Not found');
     }

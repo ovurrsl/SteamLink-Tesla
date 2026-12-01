@@ -1,4 +1,4 @@
-const CACHE = 'steamlink-shell-v11';
+const CACHE = 'steamlink-shell-v12';
 const SHELL = [
   './',
   './index.html',

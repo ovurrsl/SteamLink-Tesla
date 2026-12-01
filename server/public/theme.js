@@ -80,6 +80,7 @@ async function loadNotoFonts(manifest, root) {
       const face = new FontFace(entry.family || 'Noto Sans', `url("${assetUrl(entry.file)}")`, {
         weight: String(entry.weight || 400),
         style: 'normal',
+        display: 'swap',
       });
       const loaded = await face.load();
       root.fonts?.add(loaded);
