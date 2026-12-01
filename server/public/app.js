@@ -102,7 +102,8 @@ let pendingDeviceApproval = false;
 let currentRoomId = null;
 let selectedGameId = null;
 let activePadKind = 'generic';
-let lastPadRowKind = 'touch';
+let lastPadRowKind = 'gamepad';
+let lastNetKind = 'wifi';
 const lastSlotPadState = new Map();
 let lastBytesReceived = null;
 let lastBytesTs = null;
@@ -295,7 +296,12 @@ const hidManager = new DualSenseHidManager({
 });
 
 if (hidManager.isSupported()) {
-  hidManager.autoReconnect().catch(() => {});
+  hidManager.autoReconnect()
+    .then(() => {
+      updateGamepadPill(getRawGamepads());
+      officialScreens?.refresh?.();
+    })
+    .catch(() => {});
 }
 
 // --- Ses Sinki & Düşük Gecikme ---
@@ -369,7 +375,7 @@ async function apiFetch(url, options = {}) {
   return fetch(url, { credentials: 'same-origin', ...options, headers });
 }
 
-function setHomeRow(nameId, markId, label, ok, subLabel = null, padKindOverride = null) {
+function setHomeRow(nameId, markId, label, ok, subLabel = null, padKindOverride = null, netKindOverride = null) {
   const name = document.getElementById(nameId);
   const mark = document.getElementById(markId);
   const subMap = { rowHostName: 'rowHostSub', rowPadName: 'rowPadSub', rowNetName: 'rowNetSub' };
@@ -385,7 +391,44 @@ function setHomeRow(nameId, markId, label, ok, subLabel = null, padKindOverride 
   else if (markId === 'rowPadMark') {
     if (padKindOverride) lastPadRowKind = padKindOverride;
     syncVendorStatusRows({ padOk: Boolean(ok), padKind: lastPadRowKind });
-  } else if (markId === 'rowNetMark') syncVendorStatusRows({ netOk: Boolean(ok) });
+  } else if (markId === 'rowNetMark') {
+    if (netKindOverride) lastNetKind = netKindOverride;
+    const netBtn = document.getElementById('btnNetRow');
+    if (netBtn) netBtn.dataset.netKind = lastNetKind;
+    syncVendorStatusRows({ netOk: Boolean(ok), netKind: lastNetKind });
+  }
+}
+
+function detectNetworkTransport() {
+  if (navigator.onLine === false) {
+    return { kind: 'offline', label: 'Bağlantı Yok', sub: 'Ağ bağlantısını kontrol edin', ok: false };
+  }
+  const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+  const rawType = String(conn?.type || '').toLowerCase();
+  const effType = String(conn?.effectiveType || '').toLowerCase();
+  const rtt = Number(conn?.rtt || 0);
+  const downlink = Number(conn?.downlink || 0);
+  const isTesla = /tesla|qtcarbrowser/i.test(navigator.userAgent || '');
+
+  if (rawType === 'cellular') {
+    const tag = effType ? effType.toUpperCase() : 'LTE';
+    return { kind: 'lte', label: 'LTE / Hücresel', sub: `${tag} • Ağ testi için dokunun`, ok: true };
+  }
+  if (rawType === 'ethernet') {
+    return { kind: 'ethernet', label: 'Ethernet Bağlantısı', sub: 'Kablolu ağ • Ağ testi için dokunun', ok: true };
+  }
+  if (rawType === 'wifi') {
+    return { kind: 'wifi', label: 'Wi-Fi Bağlantısı', sub: 'Kablosuz ağ • Ağ testi için dokunun', ok: true };
+  }
+  if (isTesla && (effType === '2g' || effType === '3g' || effType === '4g') && rtt >= 50 && downlink > 0 && downlink <= 15) {
+    return { kind: 'lte', label: 'LTE / Hücresel', sub: `${effType.toUpperCase()} • Ağ testi için dokunun`, ok: true };
+  }
+  return { kind: 'wifi', label: 'İyi Bağlantı', sub: 'Ağ testi için dokunun', ok: true };
+}
+
+function updateNetworkRow() {
+  const net = detectNetworkTransport();
+  setHomeRow('rowNetName', 'rowNetMark', net.label, net.ok, net.sub, null, net.kind);
 }
 
 async function refreshHosts() {
@@ -413,7 +456,7 @@ function renderHosts() {
   if (!hosts.length) {
     selectedHostId = null;
     setHomeRow('rowHostName', 'rowHostMark', 'Bilgisayar Yok', false, 'Bilgisayar eşleştirmek için dokunun');
-    setHomeRow('rowNetName', 'rowNetMark', 'Ağ Testi Hazır', true, 'Bağlantı kalitesini test edin');
+    updateNetworkRow();
     const gamesRow = document.getElementById('slHomeGames');
     if (gamesRow) { gamesRow.innerHTML = ''; gamesRow.hidden = true; }
     officialScreens?.refresh?.();
@@ -431,7 +474,7 @@ function renderHosts() {
     ready,
     ready ? 'Steam hazır — oynamak için dokunun' : "Steam'e erişilemiyor — bilgisayarınızı kontrol edin",
   );
-  setHomeRow('rowNetName', 'rowNetMark', 'İyi Bağlantı', true, 'Ağ testi için dokunun');
+  updateNetworkRow();
   renderHomeGames();
   officialScreens?.refresh?.();
 }
@@ -1180,21 +1223,35 @@ function updateGamepadPill(rawPads) {
 
   if (hidDevs.length > 0) {
     const dev = hidDevs[0];
+    const nextKind = dev.isEdge ? 'dualsense-edge' : 'dualsense';
+    if (activePadKind !== nextKind) {
+      activePadKind = nextKind;
+      applyHintFaces(activePadKind);
+    }
     const label = dev.isEdge ? 'DualSense Edge' : 'DualSense';
     setHomeRow('rowPadName', 'rowPadMark', label, true, `Gelişmiş mod (${dev.transport === 'bluetooth' ? 'Bluetooth' : 'USB'})`, 'gamepad');
     return;
   }
   if (dedupPads.length > 0) {
     const dk = detectDetailedControllerKind(dedupPads[0].id);
+    if (activePadKind !== dk) {
+      activePadKind = dk;
+      applyHintFaces(activePadKind);
+    }
     const label = controllerLabel(dk, dedupPads[0].id);
     setHomeRow('rowPadName', 'rowPadMark', label, true, 'Oyun kolu bağlandı', dk === 'steam' ? 'steam' : 'gamepad');
     return;
   }
-  if (qp.touchMode !== 'Kapalı') {
+  if (activePadKind !== 'generic') {
+    activePadKind = 'generic';
+    applyHintFaces('generic');
+  }
+  const allowTouch = qp.touchMode === 'Her Zaman Açık' || (qp.touchMode !== 'Kapalı' && isTouchCapableDevice());
+  if (allowTouch) {
     setHomeRow('rowPadName', 'rowPadMark', 'Dokunmatik Kontrolcü', true, 'Dokunmatik oyun kolu hazır', 'touch');
     return;
   }
-  setHomeRow('rowPadName', 'rowPadMark', 'Bağlı Kontrolcü Yok', false, 'Kontrolcü bağlamak için dokunun', 'gamepad');
+  setHomeRow('rowPadName', 'rowPadMark', 'Bağlı Kontrolcü Yok', false, 'Kolunuzu bağlayın veya bir tuşa basın', 'gamepad');
 }
 
 function applyRadialDeadzone(x, y, deadzonePct) {
@@ -1210,7 +1267,14 @@ function applyRadialDeadzone(x, y, deadzonePct) {
 }
 
 function isTouchCapableDevice() {
-  return (navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
+  const ua = navigator.userAgent || '';
+  if (/Tesla|QtCarBrowser|Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
+    return (navigator.maxTouchPoints > 0) || ('ontouchstart' in window);
+  }
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia('(pointer: coarse)').matches;
+  }
+  return false;
 }
 
 function applyTouchOpacity() {
@@ -1852,6 +1916,7 @@ officialScreens = initOfficialScreens({
     hidLatest: hidManager.getLatestState(),
   }),
   selectHost: (id) => { selectedHostId = id; renderHosts(); },
+  getHosts: () => hosts,
   refreshHosts: () => refreshHosts(),
   setUserKey: (k) => {
     const valid = sanitizeUserKey(k);
@@ -1884,6 +1949,7 @@ officialScreens = initOfficialScreens({
     applyReceiverLatencyHints();
     applyAudioSettings({ sendDc: false });
     applyTouchOpacity();
+    updateGamepadPill(getRawGamepads());
     updateTouchControllerVisibility();
     renderHomeGames();
     syncVendorOverlayQuick(qp?.controllerOverlay, activePadKind);
@@ -2002,13 +2068,26 @@ function syncAllVendorDynamic() {
   const hostOk = Boolean(current?.steamFound);
   const padOk = document.getElementById('rowPadMark')?.classList.contains('ok') || false;
   const netOk = document.getElementById('rowNetMark')?.classList.contains('ok') || false;
-  syncVendorStatusRows({ hostOk, padOk, netOk, padKind: lastPadRowKind });
+  syncVendorStatusRows({ hostOk, padOk, netOk, padKind: lastPadRowKind, netKind: lastNetKind });
   syncVendorMuteIcon(remoteAudio.muted || !isAudioEnabledPref());
   syncVendorControllerGlyphs(activePadKind);
   syncVendorMouseUi(mouseModeEnabled, mouseSpeed);
   syncVendorOverlayQuick(getQssPrefs().controllerOverlay, activePadKind);
   officialScreens?.refresh?.();
 }
+
+window.addEventListener('online', () => {
+  if (new URLSearchParams(location.search).get('ekran') !== 'hata') updateNetworkRow();
+});
+window.addEventListener('offline', () => {
+  if (new URLSearchParams(location.search).get('ekran') !== 'hata') updateNetworkRow();
+});
+try {
+  const navConn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  navConn?.addEventListener?.('change', () => {
+    if (new URLSearchParams(location.search).get('ekran') !== 'hata') updateNetworkRow();
+  });
+} catch {}
 
 applyVendorTheme()
   .then((ok) => { if (ok) syncAllVendorDynamic(); })
@@ -2036,6 +2115,8 @@ initInStreamMouseOverlay();
 applyTouchOpacity();
 updateMuteUi();
 applyHintFaces('generic');
+updateGamepadPill(getRawGamepads());
+updateNetworkRow();
 
 let resizeTimer = null;
 window.addEventListener('resize', () => {
@@ -2072,13 +2153,13 @@ if (preview) {
   renderHosts();
   if (preview === 'hata') {
     setHomeRow('rowPadName', 'rowPadMark', 'Bağlı Kontrolcü Yok', false, 'Kontrolcü bağlamak için dokunun', 'gamepad');
-    setHomeRow('rowNetName', 'rowNetMark', 'Bağlantı Yok', false, 'Ağ bağlantısını kontrol edin');
+    setHomeRow('rowNetName', 'rowNetMark', 'Bağlantı Yok', false, 'Ağ bağlantısını kontrol edin', null, 'offline');
   } else if (padParam === 'ps') {
     setHomeRow('rowPadName', 'rowPadMark', 'DualSense', true, 'Oyun kolu bağlandı', 'gamepad');
-    setHomeRow('rowNetName', 'rowNetMark', 'İyi Bağlantı', true, 'Ağ testi için dokunun');
+    updateNetworkRow();
   } else {
-    setHomeRow('rowPadName', 'rowPadMark', 'Dokunmatik Kontrolcü', true, 'Dokunmatik oyun kolu hazır', 'touch');
-    setHomeRow('rowNetName', 'rowNetMark', 'İyi Bağlantı', true, 'Ağ testi için dokunun');
+    updateGamepadPill(getRawGamepads());
+    updateNetworkRow();
   }
   const officialRoutes = new Set([
     'logo', 'welcome', 'computers', 'other-computer', 'settings', 'computer-settings',

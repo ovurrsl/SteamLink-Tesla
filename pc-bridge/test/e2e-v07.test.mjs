@@ -277,7 +277,7 @@ async function createPageSession(cdp) {
 // 1. Sync & Extracted Reference Assets Parity
 // ============================================================================
 
-test('E2E-1: web/ <-> server/public/ SHA-256 sync, ?v=0.7.4 cache-busters, and 90 QRC + 7 CControllerOverlay assets', async () => {
+test('E2E-1: web/ <-> server/public/ SHA-256 sync, ?v=0.7.5 cache-busters, and 90 QRC + 7 CControllerOverlay assets', async () => {
   const { stdout, stderr } = await execFileAsync(process.execPath, [
     path.join(REPO_ROOT, 'tools/sync-public.mjs'),
     '--check',
@@ -291,13 +291,13 @@ test('E2E-1: web/ <-> server/public/ SHA-256 sync, ?v=0.7.4 cache-busters, and 9
   assert.equal(syncReport.extraInDest.length, 0);
   assert.ok(syncReport.matched.length >= 18, `Expected >=18 matched files, got ${syncReport.matched.length}`);
 
-  // Verify index.html ?v=0.7.4 cache-busters and zero inline style= attributes
+  // Verify index.html ?v=0.7.5 cache-busters and zero inline style= attributes
   for (const dir of ['web', 'server/public']) {
     const html = await fs.readFile(path.join(REPO_ROOT, dir, 'index.html'), 'utf8');
-    assert.match(html, /style\.css\?v=0\.7\.4/);
-    assert.match(html, /home\.css\?v=0\.7\.4/);
-    assert.match(html, /steamlink-qss\.css\?v=0\.7\.4/);
-    assert.match(html, /app\.js\?v=0\.7\.4/);
+    assert.match(html, /style\.css\?v=0\.7\.5/);
+    assert.match(html, /home\.css\?v=0\.7\.5/);
+    assert.match(html, /steamlink-qss\.css\?v=0\.7\.5/);
+    assert.match(html, /app\.js\?v=0\.7\.5/);
     assert.equal(/\sstyle\s*=/i.test(html), false, `${dir}/index.html must not contain inline style= (CSP)`);
   }
 
@@ -638,8 +638,54 @@ test('E2E-3: Browser DualSense Gamepad API detection, controller-test live/wizar
       label: 'DualSense detection on home row',
     });
 
-    const psGlyphCheck = await pageA.evalJs(`document.querySelector('#homeHintbar .hint .badge.a')?.innerHTML || ''`);
-    assert.ok(psGlyphCheck.length > 0);
+    await waitFor(() => pageA.evalJs(`
+      (document.querySelector('#homeHintbar .hint .badge.a')?.innerHTML || '').includes('chord_a_PS4.svg')
+    `), { timeoutMs: 4000, label: 'PlayStation Cross SVG glyph synced on home hintbar' });
+
+    // Simulate desktop without gamepad (no touch): must NOT falsely show Dokunmatik Kontrolcü, and check LTE vs Wi-Fi network icon
+    await pageA.evalJs(`
+      navigator.getGamepads = () => [];
+      Object.defineProperty(navigator, 'connection', {
+        configurable: true,
+        value: { type: 'cellular', effectiveType: '4g', rtt: 70, downlink: 8, addEventListener() {} },
+      });
+      window.dispatchEvent(new Event('online'));
+    `);
+    await waitFor(() => pageA.evalJs(`
+      document.getElementById('rowPadName')?.textContent?.trim() === 'Bağlı Kontrolcü Yok' &&
+      document.getElementById('btnNetRow')?.dataset?.netKind === 'lte' &&
+      document.getElementById('rowNetName')?.textContent?.includes('LTE') &&
+      (document.querySelector('#btnNetRow .sl-status-icon')?.getAttribute('src') || '').startsWith('data:image/svg+xml')
+    `), { timeoutMs: 4000, label: 'Desktop no-pad label + LTE transport icon' });
+
+    await pageA.evalJs(`
+      Object.defineProperty(navigator, 'connection', {
+        configurable: true,
+        value: { type: 'wifi', effectiveType: '4g', rtt: 12, downlink: 80, addEventListener() {} },
+      });
+      window.dispatchEvent(new Event('online'));
+      window.__slRestorePad && window.__slRestorePad();
+    `);
+    await waitFor(() => pageA.evalJs(`
+      document.getElementById('btnNetRow')?.dataset?.netKind === 'wifi' &&
+      document.getElementById('rowNetName')?.textContent?.includes('Wi-Fi')
+    `), { timeoutMs: 4000, label: 'Wi-Fi transport switch' });
+
+    // Restore DualSense mock pad for subsequent sub-checks
+    await pageA.evalJs(`
+      navigator.getGamepads = () => [{
+        id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0.25, -0.5, 0, 0],
+        buttons: Array.from({ length: 19 }, (_, i) => {
+          const pressed = (i === 0 && window.__mockPadState.cross) || (i === 18 && window.__mockPadState.mute);
+          return { pressed: Boolean(pressed), touched: Boolean(pressed), value: pressed ? 1 : 0 };
+        }),
+        vibrationActuator: { playEffect: async () => 'complete' },
+      }];
+    `);
 
     // Check topic-input reports WebHID unavailable cleanly without throwing
     await pageA.call('Page.navigate', { url: `${baseUrl}/?u=e2e_pad&ekran=topic-input` });

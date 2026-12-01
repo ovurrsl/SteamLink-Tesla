@@ -9,9 +9,9 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=0.7.4" />
-  <link rel="stylesheet" href="./home.css?v=0.7.4" />
-  <link rel="stylesheet" href="./steamlink-qss.css?v=0.7.4" />
+  <link rel="stylesheet" href="./style.css?v=0.7.5" />
+  <link rel="stylesheet" href="./home.css?v=0.7.5" />
+  <link rel="stylesheet" href="./steamlink-qss.css?v=0.7.5" />
   <link rel="preload" href="./vendor-steamlink/manifest.json" as="fetch" crossorigin="anonymous" />
 </head>
 <body>
@@ -64,10 +64,10 @@
           <button class="sl-status" id="btnPadRow" type="button">
             <svg class="sl-status-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="10" width="24" height="12" rx="6" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 16h5M12.5 13.5v5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
             <span class="sl-status-text-wrap">
-              <span class="sl-status-label" id="rowPadName">Dokunmatik Kontrolcü</span>
-              <span class="sl-status-sub" id="rowPadSub">Dokunmatik veya oyun kolu hazır</span>
+              <span class="sl-status-label" id="rowPadName">Kontrolcü Bekleniyor</span>
+              <span class="sl-status-sub" id="rowPadSub">Kolunuzu bağlayın veya bir tuşa basın</span>
             </span>
-            <span class="sl-mark ok" id="rowPadMark" aria-hidden="true"></span>
+            <span class="sl-mark bad" id="rowPadMark" aria-hidden="true"></span>
           </button>
 
           <button class="sl-status" id="btnNetRow" type="button">
@@ -218,6 +218,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=0.7.4"></script>
+  <script type="module" src="./app.js?v=0.7.5"></script>
 </body>
 </html>

@@ -23,6 +23,11 @@ function assetUrl(rel) {
   return rel ? `${cachedBase}${rel}` : '';
 }
 
+const NET_TRANSPORT_ICONS = {
+  lte: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="4" y="20" width="3.5" height="6" rx="1" fill="#fff"/><rect x="10" y="16" width="3.5" height="10" rx="1" fill="#fff"/><rect x="16" y="11" width="3.5" height="15" rx="1" fill="#fff"/><rect x="22" y="6" width="3.5" height="20" rx="1" fill="#fff" opacity="0.92"/><text x="4" y="10.5" fill="#fff" font-family="sans-serif" font-size="6.8" font-weight="700" letter-spacing="0.2">LTE</text></svg>')}`,
+  ethernet: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="5" y="6" width="22" height="18" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 11h12v7h-3v2h-6v-2h-3z" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/><path d="M13 11v2M16 11v2M19 11v2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>')}`,
+};
+
 function makeImg(src, cls, alt = '') {
   const img = document.createElement('img');
   img.src = src;
@@ -140,7 +145,7 @@ function applyQssVariables(manifest, root) {
 /**
  * Ana ekran durum satırlarını (PC, kontrolcü, ağ) ve tik/hata simgelerini günceller.
  */
-export function syncVendorStatusRows({ hostOk, padOk, netOk, padKind = 'generic' } = {}, root = document) {
+export function syncVendorStatusRows({ hostOk, padOk, netOk, padKind = 'generic', netKind = null } = {}, root = document) {
   if (!cachedManifest) return;
   const roles = cachedManifest.roles || {};
 
@@ -181,12 +186,18 @@ export function syncVendorStatusRows({ hostOk, padOk, netOk, padKind = 'generic'
     }
   }
 
+  const netBtn = root.getElementById('btnNetRow');
+  const resolvedNetKind = netKind || netBtn?.dataset?.netKind || 'wifi';
+  if (netBtn) netBtn.dataset.netKind = resolvedNetKind;
   const netEl = root.querySelector('#btnNetRow .sl-status-icon');
-  if (netEl && roles.wifi) {
+  const netIconSrc = (resolvedNetKind === 'lte' || resolvedNetKind === 'ethernet')
+    ? NET_TRANSPORT_ICONS[resolvedNetKind]
+    : (roles.wifi ? assetUrl(roles.wifi) : '');
+  if (netEl && netIconSrc) {
     if (netEl.tagName === 'IMG') {
-      if (netEl.getAttribute('src') !== assetUrl(roles.wifi)) netEl.src = assetUrl(roles.wifi);
+      if (netEl.getAttribute('src') !== netIconSrc) netEl.src = netIconSrc;
     } else {
-      netEl.replaceWith(makeImg(assetUrl(roles.wifi), 'sl-status-icon'));
+      netEl.replaceWith(makeImg(netIconSrc, 'sl-status-icon'));
     }
   }
 

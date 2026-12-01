@@ -827,13 +827,28 @@ export function initOfficialScreens(bridgeApi) {
           </div>
         </div>`;
 
+      const pairFetchHeaders = () => {
+        const headers = {};
+        try {
+          const t = localStorage.getItem('steamlink.accountToken');
+          if (t) headers.Authorization = `Bearer ${t}`;
+        } catch {}
+        return headers;
+      };
+
       const requestCloudPin = async () => {
         clearTimers();
         const pinEl = bodyEl.querySelector('#qssPairPinVal');
         const descEl = bodyEl.querySelector('.qss-desc');
         if (descEl) descEl.textContent = 'Steam bulut PIN alınıyor...';
+        let initialHostCount = 0;
+        try { initialHostCount = (bridgeApi?.getHosts?.() || []).length; } catch {}
         try {
-          const r = await fetch('/api/cloud/pair/start', { method: 'POST', credentials: 'same-origin' });
+          const r = await fetch('/api/cloud/pair/start', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: pairFetchHeaders(),
+          });
           const d = await r.json();
           if (currentScreen() !== 'pairing') return;
           if (!r.ok || !d.ok) {
@@ -845,11 +860,27 @@ export function initOfficialScreens(bridgeApi) {
           pairPollInterval = setInterval(async () => {
             if (currentScreen() !== 'pairing') { clearTimers(); return; }
             try {
-              const sr = await fetch(`/api/cloud/pair/status?id=${encodeURIComponent(d.pairingId)}`, { credentials: 'same-origin' });
-              const sd = await sr.json();
+              const sr = await fetch(`/api/cloud/pair/status?id=${encodeURIComponent(d.pairingId)}`, {
+                credentials: 'same-origin',
+                headers: pairFetchHeaders(),
+                cache: 'no-store',
+              });
+              const sd = await sr.json().catch(() => ({}));
+              if (!sr.ok || !sd.ok) {
+                clearTimers();
+                try { await bridgeApi?.refreshHosts?.(); } catch {}
+                const nowHosts = bridgeApi?.getHosts?.() || [];
+                if (nowHosts.length > initialHostCount && initialHostCount >= 0) {
+                  navigate('home');
+                  return;
+                }
+                if (descEl) descEl.textContent = sd.error || 'Eşleştirme oturumu sona erdi. Yeni PIN Al butonuna basın.';
+                return;
+              }
               if (sd.state === 'paired') {
                 clearTimers();
-                await bridgeApi?.refreshHosts?.();
+                if (descEl) descEl.textContent = 'Eşleştirme başarılı! Bilgisayarınız bağlanıyor...';
+                try { await bridgeApi?.refreshHosts?.(); } catch {}
                 navigate('home');
               } else if (sd.state === 'error') {
                 clearTimers();
