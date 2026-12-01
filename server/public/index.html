@@ -427,10 +427,19 @@
     </div>
     <div class="stream-hud">
       <span class="stream-stats" id="streamStats">ICE: bekleniyor | RTT: -- | -- | Ses: --</span>
+      <button class="btn-hud-icon" id="btnPerfHud" type="button" title="Performans HUD Aç / Kapat" aria-label="Performans HUD Aç / Kapat" aria-pressed="false">📊</button>
       <button class="sl-round sl-hud-gear" id="btnStreamMenu" type="button" aria-label="Menu">⚙</button>
       <button class="btn-hud-icon" id="btnTouchToggle" type="button" title="Dokunmatik Kontrolcüyü Aç / Kapat" aria-label="Dokunmatik Kontrolcüyü Aç / Kapat" aria-pressed="false">🎮</button>
       <button class="btn-hud-mute" id="btnMute" type="button" title="Sesi Aç / Kapat">🔊</button>
       <button class="btn-hud-disconnect" id="btnDisconnect" type="button">Bağlantıyı Kes</button>
+    </div>
+
+    <div class="perf-hud" id="perfHud" hidden aria-live="polite">
+      <div class="perf-hud-row"><span>FPS</span><strong id="hudFps">--</strong></div>
+      <div class="perf-hud-row"><span>Gecikme</span><strong id="hudRtt">-- ms</strong></div>
+      <div class="perf-hud-row"><span>Bitrate</span><strong id="hudBitrate">-- Mbps</strong></div>
+      <div class="perf-hud-row"><span>Kayıp</span><strong id="hudLoss">0%</strong></div>
+      <div class="perf-hud-row"><span>Ağ</span><strong id="hudNet">--</strong></div>
     </div>
 
     <!-- Steam Link Yarı Saydam Çoklu Dokunmatik Sanal Kontrolcü -->

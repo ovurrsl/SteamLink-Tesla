@@ -2201,3 +2201,127 @@ if (preview) {
   if (preview === 'pin') openPinModal({ message: 'PC konsolundaki 4 haneli PIN’i girin.' });
   if (preview === 'ayarlar') openSettingsView();
 }
+
+// === Canlı Performans HUD'ı (Stream Overlay) & Tam Gamepad Menü Navigasyonu ===
+(() => {
+  const btnPerfHud = document.getElementById('btnPerfHud');
+  const perfHud = document.getElementById('perfHud');
+  const hudFps = document.getElementById('hudFps');
+  const hudRtt = document.getElementById('hudRtt');
+  const hudBitrate = document.getElementById('hudBitrate');
+  const hudLoss = document.getElementById('hudLoss');
+  const hudNet = document.getElementById('hudNet');
+
+  let prevBytes = 0;
+  let prevTs = 0;
+
+  if (btnPerfHud && perfHud) {
+    btnPerfHud.addEventListener('click', () => {
+      const next = perfHud.hidden;
+      perfHud.hidden = !next;
+      btnPerfHud.setAttribute('aria-pressed', String(next));
+    });
+  }
+
+  setInterval(async () => {
+    if (!perfHud || perfHud.hidden || typeof pc === 'undefined' || !pc || pc.connectionState !== 'connected') return;
+    try {
+      const stats = await pc.getStats();
+      let fps = '--';
+      let rtt = '-- ms';
+      let bitrate = '-- Mbps';
+      let loss = '0%';
+      let net = '--';
+
+      stats.forEach((r) => {
+        if (r.type === 'inbound-rtp' && r.kind === 'video') {
+          if (r.framesPerSecond) fps = Math.round(r.framesPerSecond);
+          if (r.packetsReceived > 0 && r.packetsLost >= 0) {
+            const pct = (r.packetsLost / (r.packetsReceived + r.packetsLost)) * 100;
+            loss = `${pct.toFixed(1)}%`;
+          }
+          if (prevTs && r.timestamp > prevTs && r.bytesReceived >= prevBytes) {
+            const mbps = ((r.bytesReceived - prevBytes) * 8) / ((r.timestamp - prevTs) * 1000);
+            bitrate = `${mbps.toFixed(1)} Mbps`;
+          }
+          prevBytes = r.bytesReceived || 0;
+          prevTs = r.timestamp || 0;
+        }
+        if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated) {
+          if (typeof r.currentRoundTripTime === 'number') {
+            rtt = `${Math.round(r.currentRoundTripTime * 1000)} ms`;
+          }
+          const local = stats.get(r.localCandidateId);
+          if (local) {
+            net = local.candidateType === 'relay' ? 'TURN' : (local.candidateType === 'host' ? 'LAN' : 'WAN');
+          }
+        }
+      });
+
+      if (hudFps) hudFps.textContent = String(fps);
+      if (hudRtt) hudRtt.textContent = rtt;
+      if (hudBitrate) hudBitrate.textContent = bitrate;
+      if (hudLoss) hudLoss.textContent = loss;
+      if (hudNet) hudNet.textContent = net;
+    } catch {}
+  }, 1000);
+
+  // Gamepad ile Menü Navigasyonu (streamView kapalıyken D-Pad / Sol Analog + A/B)
+  let lastNavAt = 0;
+  let lastBtnA = false;
+  let lastBtnB = false;
+
+  function getFocusableElements() {
+    return [...document.querySelectorAll('button, [href], input, select, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.disabled && el.offsetParent !== null);
+  }
+
+  function moveFocus(dir) {
+    const els = getFocusableElements();
+    if (!els.length) return;
+    const cur = document.querySelector('.gp-focus') || document.activeElement;
+    let idx = els.indexOf(cur);
+    if (idx < 0) idx = 0;
+    else idx = (idx + dir + els.length) % els.length;
+    els.forEach((e) => e.classList.remove('gp-focus'));
+    els[idx].classList.add('gp-focus');
+    els[idx].focus({ preventScroll: false });
+  }
+
+  function pollMenuGamepad() {
+    const sv = document.getElementById('streamView');
+    const inStream = sv && sv.classList.contains('active');
+    if (!inStream && navigator.getGamepads) {
+      const pad = [...navigator.getGamepads()].find(Boolean);
+      if (pad) {
+        const now = performance.now();
+        const up = pad.buttons[12]?.pressed || (pad.axes[1] ?? 0) < -0.6;
+        const down = pad.buttons[13]?.pressed || (pad.axes[1] ?? 0) > 0.6;
+        const left = pad.buttons[14]?.pressed || (pad.axes[0] ?? 0) < -0.6;
+        const right = pad.buttons[15]?.pressed || (pad.axes[0] ?? 0) > 0.6;
+        if ((up || left) && now - lastNavAt > 180) {
+          moveFocus(-1);
+          lastNavAt = now;
+        } else if ((down || right) && now - lastNavAt > 180) {
+          moveFocus(1);
+          lastNavAt = now;
+        }
+        const aPressed = Boolean(pad.buttons[0]?.pressed);
+        if (aPressed && !lastBtnA) {
+          const target = document.querySelector('.gp-focus') || document.activeElement;
+          if (target && typeof target.click === 'function') target.click();
+        }
+        lastBtnA = aPressed;
+
+        const bPressed = Boolean(pad.buttons[1]?.pressed);
+        if (bPressed && !lastBtnB) {
+          const closeBtn = document.querySelector('.modal.open .btn-close, .sl-overlay:not([hidden]) button');
+          if (closeBtn) closeBtn.click();
+        }
+        lastBtnB = bPressed;
+      }
+    }
+    requestAnimationFrame(pollMenuGamepad);
+  }
+  requestAnimationFrame(pollMenuGamepad);
+})();

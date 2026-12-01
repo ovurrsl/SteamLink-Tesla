@@ -1480,3 +1480,63 @@ input[type="range"]:focus-visible {
   .tc-face { width: 40px; height: 40px; font-size: 15px; }
   .tc-pill { min-width: 54px; height: 34px; font-size: 12px; }
 }
+
+/* Tesla & Mobil Ekran Güvenliği + Gamepad Odak + Canlı Performans HUD */
+html, body {
+  overscroll-behavior: none;
+}
+
+.stream-view {
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.gp-focus,
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid #66c0f4 !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 18px rgba(102, 192, 244, 0.55);
+  transition: outline-offset 0.12s ease, box-shadow 0.12s ease;
+}
+
+.perf-hud {
+  position: fixed;
+  top: 64px;
+  left: 16px;
+  z-index: 45;
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(11, 20, 34, 0.78);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(102, 192, 244, 0.28);
+  color: #dbeafe;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.perf-hud[hidden] {
+  display: none;
+}
+
+.perf-hud-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.perf-hud-row span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8fa3bf;
+}
+
+.perf-hud-row strong {
+  font-size: 13px;
+  color: #ffffff;
+}
