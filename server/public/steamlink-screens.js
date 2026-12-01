@@ -1,8 +1,12 @@
-// Resmi Steam Link 20 ekran yönlendirici, Türkçe metinler, QSS ayar depoları ve oyun kolu navigasyonu.
-import { getVendorManifest } from './theme.js';
+// Resmi Steam Link 1.4.9 / 1.4.5 QSS Ekran Yönlendiricisi, Türkçe Metinler,
+// CPanelDialog, Görsel Kontrolcü Test/Atama Sihirbazı ve DualSense WebHID Arayüzü.
+import { getVendorManifest, resolveVendorAsset } from './theme.js';
 import { detectTeslaHardware } from './stream-prefs.js';
+import { controllerLabel, detectDetailedControllerKind } from './gamepad-map.js';
 
 const PREFS_KEY = 'steamlink.qss.prefs.v1';
+const WELCOMED_KEY = 'steamlink.welcomed';
+
 const _hwProfile = detectTeslaHardware(
   typeof navigator !== 'undefined' ? navigator.userAgent : '',
   typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1,
@@ -10,13 +14,13 @@ const _hwProfile = detectTeslaHardware(
 );
 
 export const DEFAULT_PREFS = {
-  // Ekran 11: Genel
+  // Genel
   perfOverlay: 'Simgeleri Göster', // Devre dışı | Simgeleri Göster | Detayları Göster
   launchMode: 'Geniş Ekran',       // Geniş Ekran | Masaüstü
   gameShortcuts: 'Etkin',          // Etkin | Devre dışı
   hostDisplayMode: 'İstemci',      // Yok | İstemci | Özel
   customDisplayDevice: '',
-  // Ekran 9 & 12: Görüntü
+  // Görüntü
   presetCard: 'default',           // default | 1080p | 4k
   videoQuality: 'Dengeli',         // Hızlı | Dengeli | Güzel
   resLimit: 'auto',                // auto | 852x480 | 1280x720 | 1600x900 | 1920x1080 | 2560x1440 | 3840x2160 | 7680x4320
@@ -33,32 +37,79 @@ export const DEFAULT_PREFS = {
   yuv444: 'Devre dışı',
   pyrowaveBitrate: 'auto',
   customPyrowaveBitrate: -1,
-  // Ekran 13: Girdi
+  // Girdi
   inputEnabled: 'Etkin',
+  controllerOverlay: 'Varsayılan Buton', // Varsayılan Buton | Geri Butonu | Kılavuz Butonu | Y Butonu
   rumble: _hwProfile.defaultRumble ? 'Etkin' : 'Devre dışı',
-  controllerOverlay: 'Varsayılan Buton',
-  // Ekran 14: Ağ Bağlantısı
+  deadzone: 8,
+  touchMode: 'Otomatik',           // Otomatik | Her Zaman Açık | Kapalı
+  touchOpacity: 65,
+  // Ağ Bağlantısı
   bitrateMode: 'Otomatik (0)',     // Otomatik (0) | Manuel
   bandwidthLimit: 'auto',
   customBandwidthMbps: -1,
   lowLatencyNet: 'Devre dışı',
   allowDirect: 'Otomatik (etkin)',
-  // Ekran 15: Ses
+  // Ses
   audioMode: 'Stereo',
-  hostPlayAudio: 'Varsayılan',     // Varsayılan | Her zaman
+  audioEnabled: true,
+  volume: 100,
   microphone: typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia ? 'Devre dışı' : 'Mevcut değil',
   audioBuffer: 'Otomatik (20 ms)',
   uncompressedAudio: 'Devre dışı',
+  hostPlayAudio: 'Varsayılan',     // Varsayılan | Her zaman
   // Destek / Derleme
   betaBuild: false,
 };
+
+function migrateLegacyPrefs(base) {
+  const next = { ...base };
+  try {
+    const q = localStorage.getItem('steamlink.quality');
+    if (q === 'fast') next.videoQuality = 'Hızlı';
+    else if (q === 'balanced') next.videoQuality = 'Dengeli';
+    else if (q === 'beautiful') { next.videoQuality = 'Güzel'; next.presetCard = '4k'; }
+
+    const res = localStorage.getItem('steamlink.resolution');
+    if (res && res.includes('x')) next.resLimit = res;
+
+    const fps = localStorage.getItem('steamlink.fps');
+    if (fps) next.fpsLimit = fps;
+
+    const br = Number(localStorage.getItem('steamlink.bitrate'));
+    if (Number.isFinite(br) && br >= 5 && br <= 50) next.bandwidthLimit = String(Math.round(br));
+
+    const ae = localStorage.getItem('steamlink.audioEnabled');
+    if (ae !== null) {
+      next.audioEnabled = ae === 'true';
+      if (!next.audioEnabled) next.audioMode = 'Devre dışı';
+    }
+    const vol = Number(localStorage.getItem('steamlink.volume'));
+    if (Number.isFinite(vol) && vol >= 0 && vol <= 100) next.volume = Math.round(vol);
+
+    const dz = Number(localStorage.getItem('steamlink.deadzone'));
+    if (Number.isFinite(dz) && dz >= 0 && dz <= 30) next.deadzone = Math.round(dz);
+
+    const rmb = localStorage.getItem('steamlink.rumble');
+    if (rmb !== null) next.rumble = rmb === 'true' ? 'Etkin' : 'Devre dışı';
+
+    const tm = localStorage.getItem('steamlink.touchMode');
+    if (tm === 'on') next.touchMode = 'Her Zaman Açık';
+    else if (tm === 'off') next.touchMode = 'Kapalı';
+    else if (tm === 'auto') next.touchMode = 'Otomatik';
+
+    const to = Number(localStorage.getItem('steamlink.touchOpacity'));
+    if (Number.isFinite(to) && to >= 20 && to <= 100) next.touchOpacity = Math.round(to);
+  } catch {}
+  return next;
+}
 
 function loadPrefs() {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (raw) return { ...DEFAULT_PREFS, ...JSON.parse(raw) };
   } catch {}
-  return { ...DEFAULT_PREFS };
+  return migrateLegacyPrefs(DEFAULT_PREFS);
 }
 
 function savePrefs(prefs) {
@@ -88,11 +139,10 @@ function assetUrl(rel) {
   return rel ? `./vendor-steamlink/${rel}` : '';
 }
 
-function iconImg(roleName, cls = '', alt = '') {
-  const m = getVendorManifest();
-  const rel = m?.roles?.[roleName];
-  if (!rel) return '';
-  return `<img src="${assetUrl(rel)}" alt="${alt}" class="${cls}" draggable="false" />`;
+function iconImg(roleOrPath, cls = '', alt = '') {
+  const url = resolveVendorAsset(roleOrPath);
+  if (!url) return '';
+  return `<img src="${url}" alt="${esc(alt)}" class="${cls}" draggable="false" />`;
 }
 
 function esc(s) {
@@ -103,6 +153,44 @@ function esc(s) {
     .replace(/"/g, '&quot;');
 }
 
+const TOPIC_DESCRIPTIONS = {
+  general: {
+    title: 'Genel',
+    tip: 'Performans arayüzünü etkinleştirerek, oynadığınız sırada gerçek zamanlı bir yayın performansı bilgisi görebilirsiniz.\n\nBaşlatma Modu olarak Geniş Ekran veya Masaüstü seçebilir, ana ekrandaki oyun kısayollarını açıp kapatabilirsiniz.',
+  },
+  network: {
+    title: 'Ağ Bağlantısı',
+    tip: 'Düşük gecikmeli ağ, gecikmeyi azaltır ancak daha fazla bant genişliği kullanır.\n\nDoğrudan bağlantıya izin verdiğinizde yakınınızdaki bilgisayarla doğrudan bağlantı kurulur ve tepki süresi iyileşir.',
+  },
+  video: {
+    title: 'Görüntü',
+    tip: 'Hızlı seçeneği, görsel kalite yerine düşük gecikme ve yüksek kare hızı alınacak şekilde optimize eder ve hızlı tempoya sahip oyunlar için kullanışlıdır.\n\nGüzel seçeneği, tepki süresi yerine görsel kaliteyi ön planda tutar.\n\nDengeli seçeneği, yüksek kare hızı ve düşük gecikme süresi sağlarken görsel kalitesini de yüksek tutmaya çalışır.',
+  },
+  audio: {
+    title: 'Ses',
+    tip: 'Ses çıkış modunu, arabellek boyutunu ve mikrofon paylaşımını yapılandırın.\n\nSıkıştırılmamış ses, kaliteyi yükseltir ancak daha fazla bant genişliği kullanır.',
+  },
+  input: {
+    title: 'Girdi',
+    tip: 'Oyun kolu, DualSense gelişmiş özellikleri, titreşim (Rumble), ölü bölge ve yayın içi dokunmatik kontrolcü arayüzünü ayarlayın.',
+  },
+};
+
+const WIZARD_STEPS = [
+  { btn: 0, label: 'A / Çarpı', img: '/resources/panelcontroller_map_a_south.svg', axis: null },
+  { btn: 1, label: 'B / Daire', img: '/resources/panelcontroller_map_a_east.svg', axis: null },
+  { btn: 2, label: 'X / Kare', img: '/resources/panelcontroller_map_a_south.svg', axis: null },
+  { btn: 3, label: 'Y / Üçgen', img: '/resources/panelcontroller_map_a_east.svg', axis: null },
+  { btn: 8, label: 'Geri veya Menü Butonu', img: '/resources/panelcontroller_map_back.svg', axis: null },
+  { btn: 16, label: 'Kılavuz Düğmesi (PS / Steam)', img: '/resources/panelcontroller_map_ps.svg', axis: null },
+  { btn: 12, label: 'D-Pad (Yukarı)', img: '/resources/game_controller.svg', axis: '/resources/icons/controller_axis_up.svg' },
+  { btn: 13, label: 'D-Pad (Aşağı)', img: '/resources/game_controller.svg', axis: '/resources/icons/controller_axis_down.svg' },
+  { btn: 14, label: 'D-Pad (Sol)', img: '/resources/game_controller.svg', axis: '/resources/icons/controller_axis_left.svg' },
+  { btn: 15, label: 'D-Pad (Sağ)', img: '/resources/game_controller.svg', axis: '/resources/icons/controller_axis_right.svg' },
+  { btn: 4, label: 'Sol Omuz Butonu (L1 / LB)', img: '/resources/game_controller.svg', axis: null },
+  { btn: 5, label: 'Sağ Omuz Butonu (R1 / RB)', img: '/resources/game_controller.svg', axis: null },
+];
+
 export function initOfficialScreens(bridgeApi) {
   const hostEl = document.getElementById('slScreenHost');
   const headerEl = document.getElementById('qssHeader');
@@ -110,6 +198,13 @@ export function initOfficialScreens(bridgeApi) {
   const bodyEl = document.getElementById('qssBody');
   const btnBack = document.getElementById('qssBtnBack');
   const btnHelp = document.getElementById('qssBtnHelp');
+  const cpDialog = document.getElementById('cpDialog');
+  const cpTitle = document.getElementById('cpDialogTitle');
+  const cpText = document.getElementById('cpDialogText');
+  const cpBody = document.getElementById('cpDialogBody');
+  const cpError = document.getElementById('cpDialogError');
+  const cpOk = document.getElementById('cpDialogOk');
+  const cpCancel = document.getElementById('cpDialogCancel');
   if (!hostEl || !headerEl || !titleEl || !bodyEl || !btnBack || !btnHelp) return null;
 
   const prefs = loadPrefs();
@@ -119,7 +214,6 @@ export function initOfficialScreens(bridgeApi) {
   if (!caps.mic) prefs.microphone = 'Mevcut değil';
   savePrefs(prefs);
 
-  // WebCodecs üzerinden HEVC/AV1 desteğini eşzamansız algıla
   if (typeof window.VideoDecoder === 'function' && typeof VideoDecoder.isConfigSupported === 'function') {
     Promise.all([
       VideoDecoder.isConfigSupported({ codec: 'hvc1.1.6.L93.B0', hardwareAcceleration: 'prefer-hardware' }).catch(() => ({ supported: false })),
@@ -146,7 +240,192 @@ export function initOfficialScreens(bridgeApi) {
   let stack = ['home'];
   let activeTopicDescKey = 'general';
   let pairControllerChoice = null; // 'steam' | 'other'
+  let entryTab = 'pin'; // 'pin' | 'host'
+  let testTab = 'live'; // 'live' | 'wizard'
+  let wizardStepIdx = 0;
+  let wizardPrevMask = 0;
   let testInterval = null;
+  let logoTimer = null;
+  let dialogCleanup = null;
+
+  // --- CPanelDialog Birleşik Pencere Sistemi ---
+  function closeDialog() {
+    if (dialogCleanup) {
+      dialogCleanup();
+      dialogCleanup = null;
+    }
+    if (!cpDialog) return;
+    if (cpError) cpError.textContent = '';
+    if (cpBody) cpBody.innerHTML = '';
+    try {
+      if (cpDialog.open) cpDialog.close();
+    } catch {
+      cpDialog.removeAttribute('open');
+    }
+  }
+
+  function showDialog({
+    title = 'Steam Link',
+    text = '',
+    large = false,
+    okText = 'TAMAM',
+    cancelText = 'İptal',
+    showOk = true,
+    showCancel = false,
+    pinMode = false,
+    pinDisplayCode = null,
+    textInputMode = false,
+    textPlaceholder = '',
+    onOk = null,
+    onCancel = null,
+  } = {}) {
+    if (!cpDialog) return;
+    closeDialog();
+
+    cpDialog.classList.toggle('large', Boolean(large));
+    if (cpTitle) cpTitle.textContent = title;
+    if (cpText) {
+      cpText.textContent = text;
+      cpText.hidden = !text;
+    }
+    if (cpError) cpError.textContent = '';
+    if (cpBody) cpBody.innerHTML = '';
+
+    let pinInputEl = null;
+    let textInputEl = null;
+
+    if (pinDisplayCode) {
+      const box = document.createElement('div');
+      box.className = 'qss-pin-big qss-desc--center';
+      box.textContent = String(pinDisplayCode);
+      cpBody.appendChild(box);
+    } else if (pinMode) {
+      pinInputEl = document.createElement('input');
+      pinInputEl.type = 'text';
+      pinInputEl.inputMode = 'numeric';
+      pinInputEl.maxLength = 4;
+      pinInputEl.placeholder = '••••';
+      pinInputEl.className = 'qss-line-edit';
+      pinInputEl.setAttribute('aria-label', '4 haneli PIN');
+      pinInputEl.addEventListener('input', () => {
+        pinInputEl.value = pinInputEl.value.replace(/\D/g, '').slice(0, 4);
+        pinInputEl.removeAttribute('data-error');
+        if (cpError) cpError.textContent = '';
+      });
+      cpBody.appendChild(pinInputEl);
+
+      const m = getVendorManifest();
+      const digits = m?.roles?.digits;
+      const keypad = document.createElement('div');
+      keypad.className = 'qss-pin-keypad';
+      for (const d of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '<', '0']) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'qss-pin-key';
+        b.setAttribute('aria-label', d === '<' ? 'Sil' : `Rakam ${d}`);
+        if (digits?.[d]) {
+          const img = document.createElement('img');
+          img.src = assetUrl(digits[d]);
+          img.alt = d === '<' ? 'Sil' : d;
+          b.appendChild(img);
+        } else {
+          b.textContent = d === '<' ? '⌫' : d;
+        }
+        b.addEventListener('click', () => {
+          if (d === '<') pinInputEl.value = pinInputEl.value.slice(0, -1);
+          else if (pinInputEl.value.length < 4) pinInputEl.value += d;
+          pinInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        keypad.appendChild(b);
+      }
+      cpBody.appendChild(keypad);
+    } else if (textInputMode) {
+      textInputEl = document.createElement('input');
+      textInputEl.type = 'text';
+      textInputEl.className = 'qss-line-edit qss-line-edit--host';
+      textInputEl.placeholder = textPlaceholder || 'Metin girin...';
+      textInputEl.setAttribute('aria-label', textPlaceholder || 'Metin');
+      cpBody.appendChild(textInputEl);
+    }
+
+    if (cpOk) {
+      cpOk.hidden = !showOk;
+      cpOk.textContent = okText;
+      cpOk.disabled = false;
+    }
+    if (cpCancel) {
+      cpCancel.hidden = !showCancel;
+      cpCancel.textContent = cancelText;
+    }
+
+    const handleOk = () => {
+      if (pinMode && pinInputEl) {
+        const val = pinInputEl.value.trim();
+        if (!/^\d{4}$/.test(val)) {
+          pinInputEl.setAttribute('data-error', 'true');
+          if (cpError) cpError.textContent = 'Lütfen 4 haneli sayısal PIN girin.';
+          pinInputEl.focus();
+          return;
+        }
+        const keepOpen = onOk?.(val);
+        if (keepOpen !== true) closeDialog();
+        return;
+      }
+      if (textInputMode && textInputEl) {
+        const val = textInputEl.value;
+        closeDialog();
+        onOk?.(val);
+        return;
+      }
+      const keepOpen = onOk?.();
+      if (keepOpen !== true) closeDialog();
+    };
+
+    const handleCancel = () => {
+      closeDialog();
+      onCancel?.();
+    };
+
+    const onKey = (e) => {
+      if (e.key === 'Enter' && (pinInputEl || textInputEl)) {
+        e.preventDefault();
+        handleOk();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        handleCancel();
+      }
+    };
+
+    cpOk?.addEventListener('click', handleOk);
+    cpCancel?.addEventListener('click', handleCancel);
+    cpDialog.addEventListener('keydown', onKey);
+    dialogCleanup = () => {
+      cpOk?.removeEventListener('click', handleOk);
+      cpCancel?.removeEventListener('click', handleCancel);
+      cpDialog.removeEventListener('keydown', onKey);
+    };
+
+    try {
+      if (!cpDialog.open) cpDialog.showModal();
+    } catch {
+      cpDialog.setAttribute('open', '');
+    }
+
+    setTimeout(() => {
+      (pinInputEl || textInputEl || (showOk ? cpOk : cpCancel))?.focus?.();
+    }, 30);
+  }
+
+  function setDialogError(msg) {
+    if (cpError) cpError.textContent = msg || '';
+    const inp = cpBody?.querySelector('.qss-line-edit');
+    if (inp && msg) {
+      inp.setAttribute('data-error', 'true');
+      inp.focus();
+      inp.select?.();
+    }
+    if (cpOk) cpOk.disabled = false;
+  }
 
   function applyHomeTurkishStrings() {
     const sub = document.querySelector('#homeStage .sl-sub');
@@ -154,65 +433,29 @@ export function initOfficialScreens(bridgeApi) {
     const playLbl = document.querySelector('#btnPlay .sl-start-label');
     if (playLbl) playLbl.textContent = 'Oynamaya Başla';
 
-    // Ana ekrandaki devre dışı simgeler alanı (QSS MainPanelDisabledIconArea)
     const disArea = document.getElementById('slDisabledArea');
     if (disArea) {
       const icons = [];
-      if (prefs.audioMode === 'Devre dışı') icons.push(iconImg('audioDisabled', '', 'Ses devre dışı'));
-      if (prefs.inputEnabled === 'Devre dışı') icons.push(iconImg('inputDisabled', '', 'Girdi devre dışı'));
+      if (prefs.audioMode === 'Devre dışı' || prefs.audioEnabled === false) {
+        icons.push(iconImg('audioDisabled', '', 'Ses devre dışı'));
+      }
+      if (prefs.inputEnabled === 'Devre dışı') {
+        icons.push(iconImg('inputDisabled', '', 'Girdi devre dışı'));
+      }
+      if (prefs.microphone === 'Etkin') {
+        icons.push(iconImg('microphoneEnabled', '', 'Mikrofon etkin'));
+      }
       disArea.innerHTML = icons.join('');
     }
     syncAppControls();
   }
 
   function syncAppControls() {
-    // Mevcut app.js kontrolleriyle çift yönlü senkronizasyon
-    const selQuality = document.getElementById('selQuality');
-    const selResolution = document.getElementById('selResolution');
-    const selFps = document.getElementById('selFps');
-    const rngBitrate = document.getElementById('rngBitrate');
-    const chkAudio = document.getElementById('chkAudioEnabled');
-    const chkLowLat = document.getElementById('chkLowLatencyAudio');
-    const chkRumble = document.getElementById('chkRumble');
     const videoEl = document.getElementById('remoteVideo');
     const canvasEl = document.getElementById('webcodecsCanvas');
     const perfHud = document.getElementById('perfHud');
     const gamesRow = document.getElementById('slHomeGames');
 
-    if (selQuality) {
-      const qMap = { Hızlı: 'fast', Dengeli: 'balanced', Güzel: 'beautiful' };
-      selQuality.value = qMap[prefs.videoQuality] || 'custom';
-    }
-    if (selResolution && prefs.resLimit !== 'auto') {
-      if (![...selResolution.options].some((o) => o.value === prefs.resLimit)) {
-        const opt = document.createElement('option');
-        opt.value = prefs.resLimit;
-        opt.textContent = prefs.resLimit;
-        selResolution.appendChild(opt);
-      }
-      selResolution.value = prefs.resLimit;
-    }
-    if (selFps && prefs.fpsLimit !== 'auto') {
-      const fpsVal = String(Math.round(Number(prefs.fpsLimit)));
-      if ([...selFps.options].some((o) => o.value === fpsVal)) selFps.value = fpsVal;
-    }
-    if (rngBitrate) {
-      if (prefs.bandwidthLimit !== 'auto' && prefs.bandwidthLimit !== 'Sınırsız') {
-        const n = Math.min(50, Math.max(5, Number(prefs.bandwidthLimit) || 20));
-        rngBitrate.value = String(n);
-      } else if (prefs.bandwidthLimit === 'Sınırsız') {
-        rngBitrate.value = '50';
-      }
-    }
-    if (chkAudio) {
-      chkAudio.checked = prefs.audioMode !== 'Devre dışı';
-    }
-    if (chkLowLat) {
-      chkLowLat.checked = prefs.lowLatencyNet === 'Etkin' || prefs.audioBuffer === '10 ms' || prefs.audioBuffer === 'Otomatik (20 ms)';
-    }
-    if (chkRumble) {
-      chkRumble.checked = prefs.rumble === 'Etkin';
-    }
     const fitVal = prefs.displayStyle === 'Uzat' ? 'fill' : (prefs.displayStyle === 'Yakınlaştır' ? 'cover' : 'contain');
     if (videoEl) videoEl.style.objectFit = fitVal;
     if (canvasEl) canvasEl.style.objectFit = fitVal;
@@ -238,7 +481,7 @@ export function initOfficialScreens(bridgeApi) {
     }
     if (helpSvg) {
       btnHelp.classList.add('has-svg');
-      btnHelp.innerHTML = `<img src="${assetUrl(helpSvg)}" alt="Yardım" />`;
+      btnHelp.innerHTML = `<img src="${assetUrl(helpSvg)}" alt="Destek" />`;
     } else {
       btnHelp.textContent = '?';
     }
@@ -248,8 +491,14 @@ export function initOfficialScreens(bridgeApi) {
     return stack[stack.length - 1] || 'home';
   }
 
-  function navigate(name, { replace = false } = {}) {
+  function clearTimers() {
     if (testInterval) { clearInterval(testInterval); testInterval = null; }
+    if (logoTimer) { clearTimeout(logoTimer); logoTimer = null; }
+  }
+
+  function navigate(name, { replace = false, manualPreview = false } = {}) {
+    clearTimers();
+    hostEl.classList.toggle('is-logo', name === 'logo');
     if (name === 'home') {
       stack = ['home'];
       hostEl.hidden = true;
@@ -260,16 +509,19 @@ export function initOfficialScreens(bridgeApi) {
     if (replace && stack.length > 1) stack[stack.length - 1] = name;
     else if (currentScreen() !== name) stack.push(name);
     hostEl.hidden = false;
-    renderCurrent();
+    renderCurrent({ manualPreview });
   }
 
   function goBack() {
-    if (testInterval) { clearInterval(testInterval); testInterval = null; }
+    clearTimers();
     if (stack.length <= 1) return;
     stack.pop();
     const next = currentScreen();
     if (next === 'home') navigate('home');
-    else renderCurrent();
+    else {
+      hostEl.classList.toggle('is-logo', next === 'logo');
+      renderCurrent();
+    }
   }
 
   btnBack.addEventListener('click', goBack);
@@ -317,6 +569,7 @@ export function initOfficialScreens(bridgeApi) {
         const cur = Number(sel.dataset.idx || 0);
         const next = (cur + delta + options.length) % options.length;
         prefs[key] = options[next];
+        if (key === 'audioMode') prefs.audioEnabled = prefs.audioMode !== 'Devre dışı';
         savePrefs(prefs);
         syncAppControls();
         onChange?.(key, prefs[key]);
@@ -339,23 +592,85 @@ export function initOfficialScreens(bridgeApi) {
     if (!hosts.length) {
       return `
         <p class="qss-desc">Steam çalıştıran bir bilgisayar bulunamadı. Bilgisayarınızla eşleştirme yapmak için lütfen &quot;Diğer Bilgisayar&quot; butonunu kullanın.</p>
-        <p class="qss-desc">Yardım için http://support.steampowered.com/steamlink adresini ziyaret edin.</p>`;
+        <p class="qss-desc">Yardım için https://support.steampowered.com/steamlink adresini ziyaret edin.</p>`;
     }
     return `
       <div class="qss-tiles-row">
         ${hosts.map((h) => {
           const isSel = h.hostId === selectedHostId;
+          const statusSub = h.steamFound ? 'Steam Hazır' : 'Steam Bekleniyor';
           return `
             <button type="button" class="qss-tile ${isSel ? 'active' : ''}" data-select-host="${esc(h.hostId)}">
               ${isSel ? iconImg('radioChecked', 'qss-tile-check') : ''}
               ${iconImg('computer', 'qss-tile-icon')}
-              <span>${esc(h.name || 'Windows PC')}</span>
+              <span>${esc(h.name || 'Bilgisayar')}</span>
+              <span class="qss-tile-sub">${esc(statusSub)}</span>
             </button>`;
         }).join('')}
       </div>`;
   }
 
-  function renderCurrent({ focusKey = null } = {}) {
+  function renderHidStatusHtml(state) {
+    const hid = state.hidStatus || { supported: false, status: 'unavailable', devices: [] };
+    if (!hid.supported) {
+      return `
+        <div class="qss-inline-bar">
+          <span class="qss-badge-pill warn">Standart Oyun Kolu Modu</span>
+          <span class="qss-desc qss-desc--tight qss-desc--full">Bu tarayıcıda gelişmiş DualSense USB/Bluetooth sürücü erişimi desteklenmiyor; standart oyun kolu desteği otomatik olarak aktiftir.</span>
+        </div>`;
+    }
+    const devs = hid.devices || [];
+    if (devs.length > 0) {
+      const d = devs[0];
+      const latest = state.hidLatest;
+      const batPct = latest?.battery?.levelPct != null ? `%${latest.battery.levelPct}` : 'Hazır';
+      return `
+        <div class="qss-inline-bar">
+          <span class="qss-badge-pill ok">DualSense Gelişmiş Mod Etkin (${esc(d.transport === 'bluetooth' ? 'Bluetooth' : 'USB')})</span>
+          <span class="qss-badge-pill">Pil: ${esc(batPct)}</span>
+          <button type="button" class="qss-btn" id="qssHidTestRumble">Titreşim Testi</button>
+          <button type="button" class="qss-btn" id="qssHidTestTrigger">Tetik Direnci</button>
+          <button type="button" class="qss-btn" id="qssHidTestLed">Işık Çubuğu</button>
+        </div>`;
+    }
+    const statusMsg = hid.status === 'denied'
+      ? 'Tarayıcı erişim izni verilmedi. Standart oyun kolu modu otomatik çalışıyor.'
+      : 'Gelişmiş titreşim, uyarlanabilir tetik, dokunmatik yüzey ve hareket algılama için DualSense bağlayabilirsiniz.';
+    return `
+      <div class="qss-inline-bar">
+        <button type="button" class="qss-btn" id="qssHidPairBtn">DualSense Gelişmiş Bağla</button>
+        <span class="qss-desc qss-desc--tight">${esc(statusMsg)}</span>
+      </div>`;
+  }
+
+  function wireHidStatusButtons() {
+    bodyEl.querySelector('#qssHidPairBtn')?.addEventListener('click', async () => {
+      const res = await bridgeApi?.pairDualSenseHid?.();
+      if (res?.status === 'denied') {
+        showDialog({
+          title: 'Kontrolcü İzni Verilmedi',
+          text: 'Tarayıcı DualSense erişim iznini reddetti veya iptal etti. Standart oyun kolu modu kullanılmaya devam edecek.',
+        });
+      }
+      renderCurrent();
+    });
+    bodyEl.querySelector('#qssHidTestRumble')?.addEventListener('click', () => {
+      bridgeApi?.testDualSenseFeedback?.({ rumble: { strong: 0.7, weak: 0.4, durationMs: 320 } });
+    });
+    bodyEl.querySelector('#qssHidTestTrigger')?.addEventListener('click', () => {
+      bridgeApi?.testDualSenseFeedback?.({
+        leftTrigger: { mode: 'weapon', start: 0x20, end: 0x90, force: 0xe0 },
+        rightTrigger: { mode: 'bow', start: 0x30, end: 0xb0, force: 0xd0 },
+      });
+    });
+    bodyEl.querySelector('#qssHidTestLed')?.addEventListener('click', () => {
+      const palette = [[0, 153, 230], [89, 191, 64], [255, 90, 60], [180, 70, 255]];
+      const pick = palette[Math.floor(Math.random() * palette.length)];
+      bridgeApi?.testDualSenseFeedback?.({ lightbar: pick, playerSlot: 1 });
+    });
+  }
+
+  function renderCurrent({ focusKey = null, manualPreview = false } = {}) {
     const scr = currentScreen();
     const state = bridgeApi?.getState?.() || { hosts: [], selectedHostId: null, userKey: '', pads: [] };
     const hosts = state.hosts || [];
@@ -363,21 +678,43 @@ export function initOfficialScreens(bridgeApi) {
     const screenW = Math.round((window.innerWidth || 1280) * (window.devicePixelRatio || 1));
     const screenH = Math.round((window.innerHeight || 720) * (window.devicePixelRatio || 1));
 
-    // 2) Hoş Geldiniz
+    // 1) CPanelLogo Siyah Açılış Ekranı
+    if (scr === 'logo') {
+      setHeader('', { showHeader: false });
+      bodyEl.innerHTML = `
+        <div class="qss-center-col">
+          ${iconImg('steamLogo', 'qss-logo-img', 'Steam Link')}
+        </div>`;
+      const finishLogo = () => {
+        clearTimers();
+        const welcomed = (() => { try { return localStorage.getItem(WELCOMED_KEY) === '1'; } catch { return true; } })();
+        navigate(welcomed ? 'home' : 'welcome', { replace: true });
+      };
+      if (!manualPreview) {
+        logoTimer = setTimeout(finishLogo, 650);
+        hostEl.addEventListener('click', finishLogo, { once: true });
+      }
+      return;
+    }
+
+    // 2) CPanelWelcome Hoş Geldiniz
     if (scr === 'welcome') {
       setHeader('', { showHeader: false });
       bodyEl.innerHTML = `
         <div class="qss-center-col">
           <h1 class="qss-welcome-title">STEAM LİNK'E HOŞ GELDİNİZ</h1>
-          <p class="qss-desc" style="text-align:center;">Bilgisayarınızdaki oyunları Steam aracılığıyla yayınlayın.</p>
+          <p class="qss-welcome-text">Bilgisayarınızdaki oyunları Steam aracılığıyla yayınlayın.</p>
           <button type="button" class="qss-btn qss-btn-lg" id="qssBtnGetStarted" autofocus>BAŞLAYIN</button>
         </div>`;
-      bodyEl.querySelector('#qssBtnGetStarted')?.addEventListener('click', () => navigate('computers'));
+      bodyEl.querySelector('#qssBtnGetStarted')?.addEventListener('click', () => {
+        try { localStorage.setItem(WELCOMED_KEY, '1'); } catch {}
+        navigate('computers', { replace: true });
+      });
       bodyEl.querySelector('#qssBtnGetStarted')?.focus();
       return;
     }
 
-    // 3) Bir Bilgisayara Bağlanın
+    // 3) CPanelComputers (Bir Bilgisayara Bağlanın)
     if (scr === 'computers') {
       setHeader('Bir Bilgisayara Bağlanın', { showBack: true, showHelp: true });
       bodyEl.innerHTML = `
@@ -403,7 +740,7 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 4) Ayarlar (3 Büyük Karo)
+    // 4) CPanelSettings (3 Büyük Karo + VirtualHere)
     if (scr === 'settings') {
       setHeader('Ayarlar', { showBack: true, showHelp: true });
       bodyEl.innerHTML = `
@@ -428,18 +765,24 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 5) Bilgisayar Ayarları
+    // 5) Bilgisayar Ayarları (CPanelComputers Ayar Modu)
     if (scr === 'computer-settings') {
       setHeader('Bilgisayar Ayarları', { showBack: true, showHelp: false });
       bodyEl.innerHTML = `
         ${renderComputerCards(hosts, state.selectedHostId)}
         <div class="qss-inline-bar">
           <span>Kullanıcı Kodu: <strong>${esc(state.userKey || 'Tanımlı Değil')}</strong></span>
-          <input type="text" id="qssUserKeyInput" value="${esc(state.userKey || '')}" placeholder="ör. ali-pc" maxlength="48" />
+          <input type="text" id="qssUserKeyInput" value="${esc(state.userKey || '')}" placeholder="ör. SL-2RZAJ2" maxlength="48" aria-label="Kullanıcı Kodu" />
           <button type="button" class="qss-btn" id="qssBtnBindKey">Bağlan</button>
-          <input type="text" id="qssClaimInput" placeholder="8 haneli PC kodu" maxlength="8" />
-          <button type="button" class="qss-btn" id="qssBtnClaim">Bu PC'yi bağla</button>
+          <input type="text" id="qssClaimInput" placeholder="8 haneli PC kodu" maxlength="8" aria-label="8 haneli PC kodu" />
+          <button type="button" class="qss-btn" id="qssBtnClaim">Bu PC'yi Bağla</button>
           <button type="button" class="qss-btn" id="qssBtnVh">VirtualHere Ayarları</button>
+        </div>
+        <div class="qss-inline-bar">
+          <input type="text" id="qssAccName" placeholder="hesap adı" maxlength="32" autocomplete="username" aria-label="Hesap adı" />
+          <input type="password" id="qssAccPass" placeholder="parola" minlength="8" autocomplete="current-password" aria-label="Parola" />
+          <button type="button" class="qss-btn" id="qssAccLogin">Giriş Yap</button>
+          <button type="button" class="qss-btn" id="qssAccReg">Hesap Oluştur</button>
         </div>
         <div class="qss-bottom-row">
           <button type="button" class="qss-btn" id="qssCsRescan">Yeniden Tara</button>
@@ -453,12 +796,28 @@ export function initOfficialScreens(bridgeApi) {
       });
       bodyEl.querySelector('#qssBtnBindKey')?.addEventListener('click', () => {
         const val = bodyEl.querySelector('#qssUserKeyInput')?.value?.trim() || '';
-        bridgeApi?.setUserKey?.(val);
+        const ok = bridgeApi?.setUserKey?.(val);
+        if (ok === false) {
+          showDialog({ title: 'Geçersiz Kod', text: 'Lütfen 3 ile 48 karakter arasında geçerli bir Kullanıcı Kodu girin.' });
+          return;
+        }
         setTimeout(renderCurrent, 250);
       });
       bodyEl.querySelector('#qssBtnClaim')?.addEventListener('click', async () => {
         const val = bodyEl.querySelector('#qssClaimInput')?.value?.trim() || '';
         await bridgeApi?.claimCode?.(val);
+        renderCurrent();
+      });
+      bodyEl.querySelector('#qssAccLogin')?.addEventListener('click', async () => {
+        const u = bodyEl.querySelector('#qssAccName')?.value || '';
+        const p = bodyEl.querySelector('#qssAccPass')?.value || '';
+        await bridgeApi?.submitAccount?.('/api/account/login', u, p);
+        renderCurrent();
+      });
+      bodyEl.querySelector('#qssAccReg')?.addEventListener('click', async () => {
+        const u = bodyEl.querySelector('#qssAccName')?.value || '';
+        const p = bodyEl.querySelector('#qssAccPass')?.value || '';
+        await bridgeApi?.submitAccount?.('/api/account/register', u, p);
         renderCurrent();
       });
       bodyEl.querySelector('#qssBtnVh')?.addEventListener('click', () => navigate('virtualhere'));
@@ -471,105 +830,212 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 6) Eşleştiriliyor (Resmi Steam Link Adımları + PIN)
+    // 6) CPanelConnect Eşleştiriliyor
     if (scr === 'pairing') {
       setHeader('Eşleştiriliyor', { showBack: true, showHelp: false });
-      const pinCode = bridgeApi?.getGeneratedPin?.() || String(Math.floor(1000 + Math.random() * 9000));
+      const pinCode = bridgeApi?.getGeneratedPin?.() || '----';
       bodyEl.innerHTML = `
-        <div class="qss-center-col" style="gap: 14px;">
+        <div class="qss-center-col qss-center-col--compact">
           <div class="qss-pair-art">
             ${iconImg('devices', 'qss-pair-dev')}
             ${iconImg('connecting', 'qss-pair-gif')}
             ${iconImg('computer', 'qss-pair-pc')}
           </div>
-          <p class="qss-desc" style="margin:0;">PIN Bekleniyor...</p>
+          <p class="qss-desc qss-desc--tight qss-desc--center">PIN Bekleniyor...</p>
           <div class="qss-pin-big" id="qssPairPinVal">${esc(pinCode)}</div>
           <div class="qss-pair-steps">
             1. Bilgisayarınızda Steam &gt; Ayarlar &gt; Remote Play'e gidin<br/>
             2. Steam Link'i Eşleştir'e tıklayın<br/>
             3. Devam etmek için çıkan PIN'i girin
           </div>
-          <div class="qss-bottom-row" style="justify-content:center;">
+          <div class="qss-bottom-row qss-bottom-row--center">
             ${hasHost ? '<button type="button" class="qss-btn" id="qssPairStartReal">PC ile PIN Eşleştir</button>' : ''}
-            <button type="button" class="qss-btn" id="qssPairManual">Manuel PIN Gir</button>
+            <button type="button" class="qss-btn" id="qssPairManual">PIN / Kod Gir</button>
             <button type="button" class="qss-btn" id="qssPairCancel">İptal</button>
           </div>
         </div>`;
       bodyEl.querySelector('#qssPairStartReal')?.addEventListener('click', () => bridgeApi?.startPinPairing?.());
       bodyEl.querySelector('#qssPairManual')?.addEventListener('click', () => navigate('other-computer'));
       bodyEl.querySelector('#qssPairCancel')?.addEventListener('click', goBack);
-      bodyEl.querySelector('#qssPairCancel')?.focus();
+      (bodyEl.querySelector('#qssPairStartReal') || bodyEl.querySelector('#qssPairManual'))?.focus();
       return;
     }
 
-    // 6b) Diğer Bilgisayar (Doğrudan PIN / IP girişi)
+    // 6b) CPINEntry & CHostEntry (Diğer Bilgisayar — Sayısal PIN & Kod Tuş Takımı)
     if (scr === 'other-computer') {
       setHeader('Diğer Bilgisayar', { showBack: true, showHelp: false });
+      const digits = getVendorManifest()?.roles?.digits || {};
+      const backspaceImg = digits['<'] ? `<img src="${assetUrl(digits['<'])}" alt="Sil" />` : '⌫';
+      const hostRows = [
+        ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-'],
+        ['S', 'L', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'],
+        ['J', 'K', 'M', 'N', 'O', 'P', 'R', 'T', 'U', 'V', 'W'],
+        ['X', 'Y', 'Z', '.', ':', '_', '<'],
+      ];
       bodyEl.innerHTML = `
-        <div class="qss-center-col">
-          <p class="qss-desc" style="text-align:center;">Uzak bilgisayarınıza bağlanmak için sayısal bir PIN girin</p>
-          <input type="text" id="qssOtherPin" class="qss-num-input" style="width:220px;height:56px;font-size:32px;letter-spacing:8px;" maxlength="4" placeholder="••••" />
-          <div class="qss-bottom-row" style="justify-content:center;">
-            <button type="button" class="qss-btn" id="qssOtherOk">TAMAM</button>
+        <div class="qss-entry-wrap">
+          <div class="qss-mode-tabs">
+            <button type="button" class="qss-mode-tab ${entryTab === 'pin' ? 'active' : ''}" id="qssModePin">PIN Girişi (4 Hane)</button>
+            <button type="button" class="qss-mode-tab ${entryTab === 'host' ? 'active' : ''}" id="qssModeHost">Bilgisayar / Kullanıcı Kodu</button>
+          </div>
+          ${entryTab === 'pin' ? `
+            <p class="qss-desc qss-desc--tight qss-desc--center">Uzak bilgisayarınıza bağlanmak için sayısal bir PIN girin</p>
+            <input type="text" id="qssOtherPin" class="qss-line-edit" inputmode="numeric" maxlength="4" placeholder="••••" aria-label="4 haneli PIN" />
+            <div class="qss-pin-keypad" id="qssPinKeypad">
+              ${['1', '2', '3', '4', '5', '6', '7', '8', '9', '<', '0'].map((d) => `
+                <button type="button" class="qss-pin-key" data-pin-key="${d}" aria-label="${d === '<' ? 'Sil' : `Rakam ${d}`}">
+                  ${digits[d] ? `<img src="${assetUrl(digits[d])}" alt="${d === '<' ? 'Sil' : d}" />` : (d === '<' ? '⌫' : d)}
+                </button>`).join('')}
+            </div>
+          ` : `
+            <p class="qss-desc qss-desc--tight qss-desc--center">Kullanıcı Kodunuzu (ör. SL-2RZAJ2) girin</p>
+            <input type="text" id="qssOtherHost" class="qss-line-edit qss-line-edit--host" value="${esc(state.userKey || '')}" maxlength="48" placeholder="SL-XXXXXX" aria-label="Kullanıcı Kodu" />
+            <div class="qss-host-keypad" id="qssHostKeypad">
+              ${hostRows.map((row) => `
+                <div class="qss-host-row">
+                  ${row.map((k) => `
+                    <button type="button" class="qss-host-key" data-host-key="${k}" aria-label="${k === '<' ? 'Sil' : k}">
+                      ${k === '<' ? backspaceImg : esc(k)}
+                    </button>`).join('')}
+                </div>`).join('')}
+            </div>
+          `}
+          <div class="qss-bottom-row qss-bottom-row--center">
+            <button type="button" class="qss-btn" id="qssOtherOk">${entryTab === 'pin' ? 'Bitti' : 'Tamam'}</button>
             <button type="button" class="qss-btn" id="qssOtherCancel">İptal</button>
           </div>
         </div>`;
-      bodyEl.querySelector('#qssOtherOk')?.addEventListener('click', () => {
-        const code = bodyEl.querySelector('#qssOtherPin')?.value?.trim() || '';
-        if (code.length === 4) bridgeApi?.submitPinCode?.(code);
-        goBack();
-      });
+
+      bodyEl.querySelector('#qssModePin')?.addEventListener('click', () => { entryTab = 'pin'; renderCurrent(); });
+      bodyEl.querySelector('#qssModeHost')?.addEventListener('click', () => { entryTab = 'host'; renderCurrent(); });
+
+      if (entryTab === 'pin') {
+        const pinEl = bodyEl.querySelector('#qssOtherPin');
+        pinEl?.addEventListener('input', () => {
+          pinEl.value = pinEl.value.replace(/\D/g, '').slice(0, 4);
+          pinEl.removeAttribute('data-error');
+        });
+        bodyEl.querySelectorAll('[data-pin-key]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.pinKey;
+            if (!pinEl) return;
+            if (k === '<') pinEl.value = pinEl.value.slice(0, -1);
+            else if (pinEl.value.length < 4) pinEl.value += k;
+            pinEl.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+        });
+        bodyEl.querySelector('#qssOtherOk')?.addEventListener('click', () => {
+          const code = pinEl?.value?.trim() || '';
+          if (!/^\d{4}$/.test(code)) {
+            pinEl?.setAttribute('data-error', 'true');
+            return;
+          }
+          bridgeApi?.submitPinCode?.(code);
+          goBack();
+        });
+        pinEl?.focus();
+      } else {
+        const hostInp = bodyEl.querySelector('#qssOtherHost');
+        bodyEl.querySelectorAll('[data-host-key]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const k = btn.dataset.hostKey;
+            if (!hostInp) return;
+            if (k === '<') hostInp.value = hostInp.value.slice(0, -1);
+            else if (hostInp.value.length < 48) hostInp.value += k;
+            hostInp.removeAttribute('data-error');
+          });
+        });
+        bodyEl.querySelector('#qssOtherOk')?.addEventListener('click', () => {
+          const val = hostInp?.value?.trim() || '';
+          if (bridgeApi?.setUserKey?.(val) === false) {
+            hostInp?.setAttribute('data-error', 'true');
+            return;
+          }
+          navigate('computers', { replace: true });
+        });
+        hostInp?.focus();
+      }
       bodyEl.querySelector('#qssOtherCancel')?.addEventListener('click', goBack);
-      bodyEl.querySelector('#qssOtherPin')?.focus();
       return;
     }
 
-    // 7) Kontrolcü Ayarları
+    // 7) CPanelControllers (Kontrolcü Ayarları + DualSense WebHID Durumu)
     if (scr === 'controllers') {
       setHeader('Kontrolcü Ayarları', { showBack: true, showHelp: false });
-      const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+      const hidDevs = state.hidStatus?.devices || [];
+      const rawPads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+      const gamepads = bridgeApi?.filterGamepads ? bridgeApi.filterGamepads(rawPads) : rawPads;
+      const cards = [
+        ...hidDevs.map((d) => ({
+          key: d.deviceKey,
+          name: d.productName || 'DualSense Wireless Controller',
+          sub: `Gelişmiş WebHID (${d.transport === 'bluetooth' ? 'Bluetooth' : 'USB'})`,
+          icon: 'gameController',
+        })),
+        ...gamepads.map((p, idx) => {
+          const dk = detectDetailedControllerKind(p.id);
+          return {
+            key: `gp-${idx}`,
+            name: controllerLabel(dk, p.id),
+            sub: p.id.slice(0, 34),
+            icon: p.id.toLowerCase().includes('steam') ? 'steamController' : 'gameController',
+          };
+        }),
+      ];
+
       bodyEl.innerHTML = `
-        ${pads.length
+        ${cards.length
           ? `<div class="qss-tiles-row">
-              ${pads.map((p, idx) => `
+              ${cards.map((c, idx) => `
                 <button type="button" class="qss-tile" data-test-pad="${idx}">
-                  ${iconImg(p.id.toLowerCase().includes('steam') ? 'steamController' : 'gameController', 'qss-tile-icon')}
-                  <span>${esc(p.id.slice(0, 28))}</span>
+                  ${iconImg(c.icon, 'qss-tile-icon')}
+                  <span>${esc(c.name)}</span>
+                  <span class="qss-tile-sub">${esc(c.sub)}</span>
                 </button>`).join('')}
             </div>`
           : `<p class="qss-desc">Bağlı kontrolcü yok</p>`}
+        ${renderHidStatusHtml(state)}
         <div class="qss-bottom-row">
           <button type="button" class="qss-btn" id="qssCtrlPair">Kontrolcü Eşleştir</button>
-          ${pads.length ? '<button type="button" class="qss-btn" id="qssCtrlTest">Kontrolcüyü Test Et</button>' : ''}
-          ${pads.length ? '<button type="button" class="qss-btn" id="qssCtrlReset">Atamaları Sıfırla</button>' : ''}
+          <button type="button" class="qss-btn" id="qssCtrlTest">Kontrolcüyü Test Et</button>
+          <button type="button" class="qss-btn" id="qssCtrlReset">Atamaları Sıfırla</button>
         </div>`;
+      wireHidStatusButtons();
       bodyEl.querySelector('#qssCtrlPair')?.addEventListener('click', () => navigate('pair-controller'));
       bodyEl.querySelector('#qssCtrlTest')?.addEventListener('click', () => navigate('controller-test'));
-      bodyEl.querySelector('[data-test-pad]')?.addEventListener('click', () => navigate('controller-test'));
+      bodyEl.querySelectorAll('[data-test-pad]').forEach((b) => {
+        b.addEventListener('click', () => navigate('controller-test'));
+      });
       bodyEl.querySelector('#qssCtrlReset')?.addEventListener('click', () => {
         prefs.controllerOverlay = 'Varsayılan Buton';
+        prefs.deadzone = 8;
+        prefs.rumble = _hwProfile.defaultRumble ? 'Etkin' : 'Devre dışı';
         savePrefs(prefs);
-        renderCurrent();
+        syncAppControls();
+        showDialog({
+          title: 'Kontrolcüler sıfırlandı',
+          text: 'Kontrolcü atamaları varsayılana sıfırlandı.',
+        });
       });
-      bodyEl.querySelector('#qssCtrlPair')?.focus();
+      (bodyEl.querySelector('#qssHidPairBtn') || bodyEl.querySelector('#qssCtrlPair'))?.focus();
       return;
     }
 
-    // 8) Kontrolcü Eşleştir (Outline Steam Kontrolcüsü + Başka kontrolcü)
+    // 8) Kontrolcü Eşleştir
     if (scr === 'pair-controller') {
       setHeader('Kontrolcü Eşleştir', { showBack: true, showHelp: false });
       const hintCopy = pairControllerChoice === 'steam'
-        ? "Bluetooth ile eşleştirmek için Steam butonuna basılı tutarak Steam Controller'ınızı kapatın. Ardından zil sesini duyana kadar B + R1 + Steam butonlarına 4 saniye basılı tutun."
+        ? "Bluetooth ile eşleştirmek için Steam butonuna basılı tutarak Steam Controller'ınızı kapatın. Ardından, kontrolcüden zil sesini duyana kadar B + R1 + Steam butonlarına 4 saniye basılı tutun. LED ışık hızla mavi renkte çift darbeli yanıp sönecektir."
         : pairControllerChoice === 'other'
-          ? "Steam Link uygulaması Steam Kontrolcüsünün yanı sıra aygıtınızla uyumlu tüm Bluetooth oyun kontrolcüleriyle çalışır. Kontrolcünüzü eşleştirme moduna alıp cihaz Bluetooth ayarlarından bağlayın."
+          ? "Steam Link uygulaması Steam Kontrolcüsünün yanı sıra aygıtınızla uyumlu tüm Bluetooth ve USB oyun kontrolcüleriyle çalışır. Kontrolcünüzü eşleştirme moduna alıp cihaz Bluetooth ayarlarından bağlayın."
           : '';
       bodyEl.innerHTML = `
         <div class="qss-tiles-row">
-          <button type="button" class="qss-tile ${pairControllerChoice === 'steam' ? 'active' : ''}" id="qssChoiceSteam">
+          <button type="button" class="qss-tile qss-tile--tall ${pairControllerChoice === 'steam' ? 'active' : ''}" id="qssChoiceSteam">
             ${iconImg('steamController', 'qss-tile-icon')}
             <span>Steam Kontrolcüsü</span>
           </button>
-          <button type="button" class="qss-tile ${pairControllerChoice === 'other' ? 'active' : ''}" id="qssChoiceOther">
+          <button type="button" class="qss-tile qss-tile--tall ${pairControllerChoice === 'other' ? 'active' : ''}" id="qssChoiceOther">
             ${iconImg('gameController', 'qss-tile-icon')}
             <span>Başka kontrolcü</span>
           </button>
@@ -581,34 +1047,133 @@ export function initOfficialScreens(bridgeApi) {
       bodyEl.querySelector('#qssChoiceSteam')?.addEventListener('click', () => { pairControllerChoice = 'steam'; renderCurrent(); });
       bodyEl.querySelector('#qssChoiceOther')?.addEventListener('click', () => { pairControllerChoice = 'other'; renderCurrent(); });
       bodyEl.querySelector('#qssPairCtrlSkip')?.addEventListener('click', goBack);
-      (bodyEl.querySelector('#qssChoiceSteam'))?.focus();
+      bodyEl.querySelector('#qssChoiceSteam')?.focus();
       return;
     }
 
-    // 8b) Kontrolcüyü Test Et
+    // 8b) Görsel SVG Kontrolcü Testi & Atama Sihirbazı (controller-test)
     if (scr === 'controller-test') {
       setHeader('Kontrolcüyü Test Et', { showBack: true, showHelp: false });
+      const wizardStep = WIZARD_STEPS[wizardStepIdx % WIZARD_STEPS.length];
+      const chipNames = [
+        [0, 'A / Çarpı'], [1, 'B / Daire'], [2, 'X / Kare'], [3, 'Y / Üçgen'],
+        [4, 'L1 / LB'], [5, 'R1 / RB'], [6, 'L2'], [7, 'R2'],
+        [8, 'Seç / Paylaş'], [9, 'Başlat / Seçenekler'], [10, 'L3'], [11, 'R3'],
+        [12, 'Yukarı'], [13, 'Aşağı'], [14, 'Sol'], [15, 'Sağ'],
+        [16, 'Kılavuz (PS)'], [17, 'Dokunmatik Tık'], [18, 'Mikrofon Sessiz'],
+      ];
+
       bodyEl.innerHTML = `
-        <div class="qss-center-col">
-          <p class="qss-desc" style="text-align:center;">Bağlı kontrolcünün düğme ve analog eksenlerini aşağıda canlı görebilirsiniz.</p>
-          <div class="qss-net-box" id="qssPadLiveBox" style="min-width:520px;text-align:left;">Oyun kolunda bir tuşa basın...</div>
-          <div class="qss-bottom-row">
-            <button type="button" class="qss-btn" id="qssPadTestBack">Geri</button>
+        <div class="qss-mode-tabs">
+          <button type="button" class="qss-mode-tab ${testTab === 'live' ? 'active' : ''}" id="qssTabLiveTest">Canlı Görsel Test</button>
+          <button type="button" class="qss-mode-tab ${testTab === 'wizard' ? 'active' : ''}" id="qssTabWizard">Tuş Atama Sihirbazı</button>
+        </div>
+        <div class="qss-pad-wizard">
+          <div class="qss-pad-visual">
+            ${testTab === 'wizard'
+              ? `${iconImg(wizardStep.img, 'qss-pad-svg-hero', wizardStep.label)}
+                 ${wizardStep.axis ? `<div class="qss-pad-axis-row">${iconImg(wizardStep.axis, '', wizardStep.label)}</div>` : ''}
+                 <p class="qss-desc qss-desc--tight qss-desc--center">Şu an atanan: <strong>${esc(wizardStep.label)}</strong></p>`
+              : `${iconImg('gameController', 'qss-pad-svg-hero', 'Oyun Kontrolcüsü')}
+                 <div class="qss-pad-axis-row">
+                   ${iconImg('/resources/icons/controller_axis_up.svg', '', 'Yukarı')}
+                   ${iconImg('/resources/icons/controller_axis_left.svg', '', 'Sol')}
+                   ${iconImg('/resources/icons/controller_button.svg', '', 'Kılavuz')}
+                   ${iconImg('/resources/icons/controller_axis_right.svg', '', 'Sağ')}
+                   ${iconImg('/resources/icons/controller_axis_down.svg', '', 'Aşağı')}
+                 </div>
+                 <div class="qss-touchpad-box" id="qssTouchpadViz" aria-label="DualSense Dokunmatik Yüzey">
+                   <div class="qss-touch-dot" id="qssTpDot0" hidden></div>
+                   <div class="qss-touch-dot" id="qssTpDot1" hidden></div>
+                 </div>`}
+          </div>
+          <div>
+            <div class="qss-net-box" id="qssPadLiveMeta">Bağlı kontrolcü bekleniyor... Bir tuşa basın.</div>
+            <div class="qss-pad-grid" id="qssPadChips">
+              ${chipNames.map(([idx, lbl]) => `<span class="qss-pad-chip" data-chip-btn="${idx}">${esc(lbl)}</span>`).join('')}
+            </div>
+            <div class="qss-bottom-row">
+              ${testTab === 'wizard' ? `
+                <button type="button" class="qss-btn" id="qssWizSkip">Atla</button>
+                <button type="button" class="qss-btn" id="qssWizRestart">Yeniden Başlat</button>
+              ` : ''}
+              <button type="button" class="qss-btn" id="qssPadTestBack">Geri</button>
+            </div>
           </div>
         </div>`;
+
+      bodyEl.querySelector('#qssTabLiveTest')?.addEventListener('click', () => { testTab = 'live'; renderCurrent(); });
+      bodyEl.querySelector('#qssTabWizard')?.addEventListener('click', () => { testTab = 'wizard'; wizardStepIdx = 0; renderCurrent(); });
+      bodyEl.querySelector('#qssWizSkip')?.addEventListener('click', () => {
+        wizardStepIdx = (wizardStepIdx + 1) % WIZARD_STEPS.length;
+        renderCurrent();
+      });
+      bodyEl.querySelector('#qssWizRestart')?.addEventListener('click', () => {
+        wizardStepIdx = 0;
+        renderCurrent();
+      });
       bodyEl.querySelector('#qssPadTestBack')?.addEventListener('click', goBack);
+
       testInterval = setInterval(() => {
-        const box = bodyEl.querySelector('#qssPadLiveBox');
-        const p = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null;
-        if (!box) return;
-        if (!p) { box.textContent = 'Bağlı kontrolcü yok'; return; }
-        const pressed = p.buttons.map((b, i) => b.pressed ? `#${i}` : null).filter(Boolean);
-        box.innerHTML = `<strong>${esc(p.id)}</strong><br/>Basılı Tuşlar: ${pressed.length ? pressed.join(', ') : 'Yok'}<br/>Eksenler: ${p.axes.slice(0, 4).map((a) => a.toFixed(2)).join(' , ')}`;
-      }, 60);
+        const snap = bridgeApi?.getLiveControllerSnapshot?.();
+        const metaEl = bodyEl.querySelector('#qssPadLiveMeta');
+        if (!metaEl) return;
+        if (!snap) {
+          metaEl.textContent = 'Bağlı kontrolcü yok — bir kontrolcü bağlayın veya tuşa basın.';
+          bodyEl.querySelectorAll('[data-chip-btn]').forEach((c) => c.classList.remove('active'));
+          return;
+        }
+        const btns = snap.buttons || [];
+        let mask = 0;
+        for (let i = 0; i < 19; i += 1) {
+          const active = Number(btns[i]) > 0.35;
+          if (active) mask |= (1 << i);
+          const chip = bodyEl.querySelector(`[data-chip-btn="${i}"]`);
+          if (chip) chip.classList.toggle('active', active);
+        }
+
+        const axes = snap.axes || [0, 0, 0, 0, 0, 0];
+        const imuTxt = snap.imu ? ` | Jiroskop: ${snap.imu.gyro.join(', ')}` : '';
+        const edgeTxt = snap.extraButtons ? ` | Ek Tuşlar: 0x${snap.extraButtons.toString(16)}` : '';
+        metaEl.textContent = `${controllerLabel(snap.controllerKind || snap.kind)} (${snap.source === 'webhid' ? 'WebHID' : 'Standart'}) — Sol (${(axes[0] || 0).toFixed(2)}, ${(axes[1] || 0).toFixed(2)}) · Sağ (${(axes[2] || 0).toFixed(2)}, ${(axes[3] || 0).toFixed(2)}) · L2 ${Math.round((btns[6] || 0) * 100)}% · R2 ${Math.round((btns[7] || 0) * 100)}%${edgeTxt}${imuTxt}`;
+
+        const fingers = snap.touchpad?.fingers || snap.touch;
+        for (let fi = 0; fi < 2; fi += 1) {
+          const dot = bodyEl.querySelector(`#qssTpDot${fi}`);
+          const f = fingers?.[fi];
+          if (dot) {
+            if (f && f.active) {
+              dot.hidden = false;
+              dot.style.left = `${Math.round((f.x / 1920) * 100)}%`;
+              dot.style.top = `${Math.round((f.y / 1080) * 100)}%`;
+            } else {
+              dot.hidden = true;
+            }
+          }
+        }
+
+        if (testTab === 'wizard') {
+          const expected = WIZARD_STEPS[wizardStepIdx % WIZARD_STEPS.length].btn;
+          const justHit = (mask & (1 << expected)) !== 0 && (wizardPrevMask & (1 << expected)) === 0;
+          wizardPrevMask = mask;
+          if (justHit) {
+            wizardStepIdx += 1;
+            if (wizardStepIdx >= WIZARD_STEPS.length) {
+              wizardStepIdx = 0;
+              testTab = 'live';
+              showDialog({
+                title: 'Kontrolcü Kurulumu Tamamlandı',
+                text: 'Tüm kontrolcü tuşları ve yön kontrolleri doğrulandı.',
+              });
+            }
+            renderCurrent();
+          }
+        }
+      }, 50);
       return;
     }
 
-    // 9) Yayın Ayarları (Presets — IMG_0619)
+    // 9) Yayın Ayarları (CPanelStreaming Ön Ayarlar)
     if (scr === 'streaming-presets') {
       setHeader('Yayın Ayarları', { showBack: true, showHelp: false });
       bodyEl.innerHTML = `
@@ -637,9 +1202,9 @@ export function initOfficialScreens(bridgeApi) {
         b.addEventListener('click', () => {
           const p = b.dataset.presetCard;
           prefs.presetCard = p;
-          if (p === 'default') { prefs.videoQuality = 'Dengeli'; prefs.resLimit = 'auto'; }
-          else if (p === '1080p') { prefs.videoQuality = 'Dengeli'; prefs.resLimit = '1920x1080'; }
-          else if (p === '4k') { prefs.videoQuality = 'Güzel'; prefs.resLimit = '3840x2160'; }
+          if (p === 'default') { prefs.videoQuality = 'Dengeli'; prefs.resLimit = 'auto'; prefs.bandwidthLimit = 'auto'; }
+          else if (p === '1080p') { prefs.videoQuality = 'Dengeli'; prefs.resLimit = '1920x1080'; prefs.bandwidthLimit = '20'; }
+          else if (p === '4k') { prefs.videoQuality = 'Güzel'; prefs.resLimit = '3840x2160'; prefs.bandwidthLimit = '35'; }
           savePrefs(prefs);
           syncAppControls();
           renderCurrent();
@@ -651,7 +1216,7 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 10) Yayın Ayarları (Özelleştir 2-Sütun Grid — IMG_0620)
+    // 10) Yayın Ayarları (Özelleştir 2-Sütun Konular + PanelDescription)
     if (scr === 'streaming-topics') {
       setHeader('Yayın Ayarları', { showBack: true, showHelp: false });
       const topics = [
@@ -661,23 +1226,41 @@ export function initOfficialScreens(bridgeApi) {
         { id: 'topic-audio', key: 'audio', label: 'Ses', role: 'settingsAudio' },
         { id: 'topic-input', key: 'input', label: 'Girdi', role: 'settingsController' },
       ];
+      const activeDesc = TOPIC_DESCRIPTIONS[activeTopicDescKey] || TOPIC_DESCRIPTIONS.general;
       bodyEl.innerHTML = `
-        <div class="qss-topics-grid">
-          ${topics.map((t) => `
-            <button type="button" class="qss-topic-btn ${activeTopicDescKey === t.key ? 'selected' : ''}" data-topic-nav="${t.id}" data-topic-key="${t.key}">
-              ${iconImg(t.role)}
-              <span>${esc(t.label)}</span>
-            </button>`).join('')}
+        <div class="qss-two-col">
+          <div class="qss-topic-list">
+            ${topics.map((t) => `
+              <button type="button" class="qss-topic-btn ${activeTopicDescKey === t.key ? 'selected' : ''}" data-topic-nav="${t.id}" data-topic-key="${t.key}">
+                ${iconImg(t.role)}
+                <span>${esc(t.label)}</span>
+              </button>`).join('')}
+          </div>
+          <aside class="qss-topic-desc-panel" id="qssTopicDescPanel" aria-live="polite">
+            <h2 class="qss-topic-tip-title" id="qssTopicDescTitle">İpucu: ${esc(activeDesc.title)}</h2>
+            <p class="qss-topic-tip-copy" id="qssTopicDescCopy">${esc(activeDesc.tip)}</p>
+          </aside>
         </div>`;
+
+      const updateDesc = (key) => {
+        activeTopicDescKey = key;
+        const d = TOPIC_DESCRIPTIONS[key] || TOPIC_DESCRIPTIONS.general;
+        const tEl = bodyEl.querySelector('#qssTopicDescTitle');
+        const cEl = bodyEl.querySelector('#qssTopicDescCopy');
+        if (tEl) tEl.textContent = `İpucu: ${d.title}`;
+        if (cEl) cEl.textContent = d.tip;
+        bodyEl.querySelectorAll('.qss-topic-btn').forEach((n) => n.classList.toggle('selected', n.dataset.topicKey === key));
+      };
       bodyEl.querySelectorAll('[data-topic-nav]').forEach((b) => {
-        b.addEventListener('focus', () => { activeTopicDescKey = b.dataset.topicKey; });
+        b.addEventListener('focus', () => updateDesc(b.dataset.topicKey));
+        b.addEventListener('pointerenter', () => updateDesc(b.dataset.topicKey));
         b.addEventListener('click', () => navigate(b.dataset.topicNav));
       });
       bodyEl.querySelector('.qss-topic-btn.selected')?.focus();
       return;
     }
 
-    // 11) Genel (IMG_0621)
+    // 11) Genel
     if (scr === 'topic-general') {
       setHeader('Genel', { showBack: true, showHelp: true });
       bodyEl.innerHTML = `
@@ -700,13 +1283,21 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 12) Görüntü (IMG_0622 / IMG_0623)
+    // 12) Görüntü
     if (scr === 'topic-video') {
       setHeader('Görüntü', { showBack: true, showHelp: true });
       const resOptions = ['auto', '852x480', '1280x720', '1600x900', '1920x1080', '2560x1440', '3840x2160', '7680x4320'];
       const resLabel = (v) => {
         if (v === 'auto') return `Otomatik (${screenW}x${screenH})`;
-        const map = { '852x480': '852 x 480 (480p)', '1280x720': '1280 x 720 (720p)', '1600x900': '1600 x 900 (900p)', '1920x1080': '1920 x 1080 (1080p)', '2560x1440': '2560 x 1440 (1440p)', '3840x2160': '3840 x 2160 (4K)', '7680x4320': '7680x4320 (8K)' };
+        const map = {
+          '852x480': '852 x 480 (480p)',
+          '1280x720': '1280 x 720 (720p)',
+          '1600x900': '1600 x 900 (900p)',
+          '1920x1080': '1920 x 1080 (1080p)',
+          '2560x1440': '2560 x 1440 (1440p)',
+          '3840x2160': '3840 x 2160 (4K)',
+          '7680x4320': '7680x4320 (8K)',
+        };
         return map[v] || v;
       };
       const fpsOptions = ['auto', '30', '50', '59.94', '60', '90', '120', '144', '240'];
@@ -743,10 +1334,7 @@ export function initOfficialScreens(bridgeApi) {
             disabled: !caps.av1,
           })}
           ${renderOptionSelector({ key: 'pyrowave', label: 'PyroWave Görüntü', options: ['Devre dışı', 'Etkin'] })}
-          ${renderOptionSelector({
-            key: 'yuv444', label: 'YUV 4:4:4', indented: true,
-            options: ['Devre dışı', 'Etkin'],
-          })}
+          ${renderOptionSelector({ key: 'yuv444', label: 'YUV 4:4:4', indented: true, options: ['Devre dışı', 'Etkin'] })}
           ${renderOptionSelector({
             key: 'pyrowaveBitrate', label: 'PyroWave Bit Hızı', indented: true,
             options: pyroBitOpts, displayFn: pyroBitLabel,
@@ -756,10 +1344,8 @@ export function initOfficialScreens(bridgeApi) {
 
       wireSelectors(bodyEl, (k, val) => {
         if (k === 'resLimit') {
-          if (val === 'auto') {
-            prefs.customResW = 0;
-            prefs.customResH = 0;
-          } else {
+          if (val === 'auto') { prefs.customResW = 0; prefs.customResH = 0; }
+          else {
             const [w, h] = val.split('x').map(Number);
             if (w && h) { prefs.customResW = w; prefs.customResH = h; }
           }
@@ -778,7 +1364,7 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 13) Girdi (IMG_0624)
+    // 13) Girdi (DualSense + Ölü Bölge + Kontrolcü Arayüzü + Dokunmatik)
     if (scr === 'topic-input') {
       setHeader('Girdi', { showBack: true, showHelp: false });
       bodyEl.innerHTML = `
@@ -786,13 +1372,46 @@ export function initOfficialScreens(bridgeApi) {
           ${renderOptionSelector({ key: 'inputEnabled', label: 'Girdi', options: ['Etkin', 'Devre dışı'] })}
           ${renderOptionSelector({ key: 'controllerOverlay', label: 'Kontrolcü Arayüzü', options: ['Varsayılan Buton', 'Geri Butonu', 'Kılavuz Butonu', 'Y Butonu'] })}
           ${renderOptionSelector({ key: 'rumble', label: 'Titreşim (Rumble)', options: ['Devre dışı', 'Etkin'] })}
-        </div>`;
+          ${renderOptionSelector({ key: 'touchMode', label: 'Dokunmatik Kontrolcü', options: ['Otomatik', 'Her Zaman Açık', 'Kapalı'] })}
+          <div class="qss-opt-row">
+            <label class="qss-opt-label" for="qssDeadzoneSlider">Analog Ölü Bölge</label>
+            <div class="qss-slider-wrap">
+              <input type="range" id="qssDeadzoneSlider" min="0" max="30" step="1" value="${esc(prefs.deadzone)}" />
+              <span class="qss-slider-val" id="qssDeadzoneVal">${esc(prefs.deadzone)}%</span>
+            </div>
+          </div>
+          <div class="qss-opt-row">
+            <label class="qss-opt-label" for="qssTouchOpSlider">Dokunmatik Saydamlık</label>
+            <div class="qss-slider-wrap">
+              <input type="range" id="qssTouchOpSlider" min="20" max="100" step="5" value="${esc(prefs.touchOpacity)}" />
+              <span class="qss-slider-val" id="qssTouchOpVal">${esc(prefs.touchOpacity)}%</span>
+            </div>
+          </div>
+        </div>
+        ${renderHidStatusHtml(state)}`;
       wireSelectors(bodyEl);
+      wireHidStatusButtons();
+      const dz = bodyEl.querySelector('#qssDeadzoneSlider');
+      const dzVal = bodyEl.querySelector('#qssDeadzoneVal');
+      dz?.addEventListener('input', () => {
+        prefs.deadzone = Number(dz.value);
+        if (dzVal) dzVal.textContent = `${prefs.deadzone}%`;
+        savePrefs(prefs);
+        syncAppControls();
+      });
+      const op = bodyEl.querySelector('#qssTouchOpSlider');
+      const opVal = bodyEl.querySelector('#qssTouchOpVal');
+      op?.addEventListener('input', () => {
+        prefs.touchOpacity = Number(op.value);
+        if (opVal) opVal.textContent = `${prefs.touchOpacity}%`;
+        savePrefs(prefs);
+        syncAppControls();
+      });
       (focusKey ? bodyEl.querySelector(`[data-opt-key="${focusKey}"]`) : bodyEl.querySelector('.qss-selector'))?.focus();
       return;
     }
 
-    // 14) Ağ Bağlantısı (IMG_0625)
+    // 14) Ağ Bağlantısı
     if (scr === 'topic-network') {
       setHeader('Ağ Bağlantısı', { showBack: true, showHelp: true });
       const bwOpts = ['auto', '3', '5', '10', '15', '20', '25', '30', '40', '50', '75', '100', 'Sınırsız'];
@@ -822,12 +1441,19 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 15) Ses (IMG_0626)
+    // 15) Ses
     if (scr === 'topic-audio') {
       setHeader('Ses', { showBack: true, showHelp: true });
       bodyEl.innerHTML = `
         <div class="qss-options-list">
           ${renderOptionSelector({ key: 'audioMode', label: 'Ses', options: ['Stereo', 'Dört Sesli (2 ön, 2 arka)', '5.1 Surround', '7.1 Surround', 'Devre dışı'] })}
+          <div class="qss-opt-row">
+            <label class="qss-opt-label" for="qssVolSlider">Ses Seviyesi</label>
+            <div class="qss-slider-wrap">
+              <input type="range" id="qssVolSlider" min="0" max="100" step="1" value="${esc(prefs.volume)}" />
+              <span class="qss-slider-val" id="qssVolVal">${esc(prefs.volume)}%</span>
+            </div>
+          </div>
           ${renderOptionSelector({
             key: 'microphone', label: 'Mikrofon',
             options: caps.mic ? ['Devre dışı', 'Etkin'] : ['Mevcut değil'],
@@ -838,11 +1464,19 @@ export function initOfficialScreens(bridgeApi) {
           ${renderOptionSelector({ key: 'hostPlayAudio', label: 'Bilgisayar Hoparlörü', options: ['Varsayılan', 'Her zaman'] })}
         </div>`;
       wireSelectors(bodyEl);
+      const vol = bodyEl.querySelector('#qssVolSlider');
+      const volVal = bodyEl.querySelector('#qssVolVal');
+      vol?.addEventListener('input', () => {
+        prefs.volume = Number(vol.value);
+        if (volVal) volVal.textContent = `${prefs.volume}%`;
+        savePrefs(prefs);
+        syncAppControls();
+      });
       (focusKey ? bodyEl.querySelector(`[data-opt-key="${focusKey}"]`) : bodyEl.querySelector('.qss-selector'))?.focus();
       return;
     }
 
-    // Ekstra Resmi Ekranlar: Ağ Testi / Destek / Bağlanılıyor / VirtualHere
+    // Ağ Testi (CPanelConnect Network Test)
     if (scr === 'network-test') {
       setHeader('Ağ Test Ediliyor', { showBack: true, showHelp: false });
       bodyEl.innerHTML = `
@@ -852,8 +1486,13 @@ export function initOfficialScreens(bridgeApi) {
             ${iconImg('connecting', 'qss-pair-gif')}
             ${iconImg('computer', 'qss-pair-pc')}
           </div>
+          <svg class="qss-net-graph" id="qssNetGraph" viewBox="0 0 600 140" aria-hidden="true">
+            <line x1="20" y1="120" x2="580" y2="120" stroke="#50a0b3" stroke-width="2" />
+            <polyline id="qssNetLine" fill="none" stroke="#1AB2FF" stroke-width="4" points="20,90 140,85 260,72 380,68 500,64" />
+          </svg>
           <div class="qss-net-box" id="qssNetLive">Ağ Test Ediliyor...</div>
-          <div class="qss-bottom-row">
+          <div class="qss-bottom-row qss-bottom-row--center">
+            <button type="button" class="qss-btn" id="qssNetOptimize" hidden>Ayarları Optimize Et</button>
             <button type="button" class="qss-btn" id="qssNetDone">TAMAM</button>
           </div>
         </div>`;
@@ -861,17 +1500,45 @@ export function initOfficialScreens(bridgeApi) {
       bridgeApi?.runNetworkProbe?.().then((res) => {
         const box = bodyEl.querySelector('#qssNetLive');
         if (!box) return;
+        const mbps = Number(res.mbps || 50);
+        const loss = Number(res.lossPct ?? 0);
+        const rtt = Number(res.rttMs ?? 12);
+        const verdict = mbps >= 40 && loss < 1 ? 'Harika!' : (mbps >= 15 ? 'İyi' : 'Fena değil...');
+        const advice = mbps >= 40
+          ? 'Bağlantınız yayın yapmak için çok uygun.'
+          : 'Düşük bant genişliği için ayarları optimize edebilirsiniz.';
         setHeader('Ağ Testi Tamamlandı', { showBack: true, showHelp: false });
-        box.innerHTML = `<strong>Harika!</strong><br/>Yayın bant genişliği testi ${esc(res.mbps || 50)} Mb/sn'ye kadar başarılı oldu.<br/>(%${esc(res.lossPct ?? '0.0')} kare kaybı, ${esc(res.rttMs ?? 12)} ms ağ farkı)`;
+        const line = bodyEl.querySelector('#qssNetLine');
+        if (line) {
+          const y = Math.max(22, Math.min(110, 118 - Math.round(mbps * 0.9)));
+          line.setAttribute('points', `20,104 160,${y + 16} 300,${y + 6} 440,${y} 580,${y}`);
+        }
+        box.innerHTML = `<strong>${esc(verdict)}</strong><br/>Yayın bant genişliği testi ${esc(mbps)} Mb/sn'ye kadar başarılı oldu.<br/>(%${esc(loss)} kare kaybı, ${esc(rtt)} ms ağ farkı)<br/><small>${esc(advice)}</small>`;
+        const optBtn = bodyEl.querySelector('#qssNetOptimize');
+        if (optBtn) {
+          optBtn.hidden = false;
+          optBtn.addEventListener('click', () => {
+            if (mbps >= 40) { prefs.videoQuality = 'Güzel'; prefs.bandwidthLimit = '35'; }
+            else if (mbps >= 20) { prefs.videoQuality = 'Dengeli'; prefs.bandwidthLimit = '20'; }
+            else { prefs.videoQuality = 'Hızlı'; prefs.bandwidthLimit = '10'; }
+            savePrefs(prefs);
+            syncAppControls();
+            goBack();
+          });
+        }
       }).catch(() => {
+        setHeader('Ağ Testi Başarısız Oldu', { showBack: true, showHelp: false });
         const box = bodyEl.querySelector('#qssNetLive');
-        if (box) box.innerHTML = `<strong>Ağ Testi Başarısız Oldu</strong><br/>Bilgisayar veya sinyalleşme bağlantısını kontrol edin.`;
+        if (box) box.innerHTML = `<strong>Ağ Testi Başarısız Oldu</strong><br/>Bilgisayar bağlantısı kurulamadı. Lütfen bilgisayarın açık olduğundan ve Steam'in çalıştığından emin olun.`;
       });
       return;
     }
 
+    // CPanelConnect Bağlanılıyor
     if (scr === 'connecting') {
-      setHeader('Bağlanılıyor...', { showBack: true, showHelp: false });
+      const selectedHost = hosts.find((h) => h.hostId === state.selectedHostId);
+      const hostTitle = selectedHost?.name ? `${selectedHost.name} Ağına Bağlanılıyor` : 'Bağlanılıyor...';
+      setHeader(hostTitle, { showBack: true, showHelp: false });
       bodyEl.innerHTML = `
         <div class="qss-center-col">
           <div class="qss-pair-art">
@@ -879,8 +1546,8 @@ export function initOfficialScreens(bridgeApi) {
             ${iconImg('connecting', 'qss-pair-gif')}
             ${iconImg('computer', 'qss-pair-pc')}
           </div>
-          <p class="qss-desc" style="text-align:center;">Uzak bilgisayara bağlanılıyor...</p>
-          <div class="qss-bottom-row">
+          <p class="qss-desc qss-desc--center" id="qssConnectingText">Uzak bilgisayara bağlanılıyor...</p>
+          <div class="qss-bottom-row qss-bottom-row--center">
             <button type="button" class="qss-btn" id="qssConnCancel">İptal Et</button>
           </div>
         </div>`;
@@ -888,9 +1555,11 @@ export function initOfficialScreens(bridgeApi) {
         bridgeApi?.disconnect?.();
         navigate('home');
       });
+      bodyEl.querySelector('#qssConnCancel')?.focus();
       return;
     }
 
+    // CPanelSupport Destek
     if (scr === 'support') {
       setHeader('Destek', { showBack: true, showHelp: false });
       const m = getVendorManifest();
@@ -905,16 +1574,18 @@ export function initOfficialScreens(bridgeApi) {
             <button type="button" class="qss-btn" id="qssSupWelcome">Hoş Geldiniz Ekranını Aç</button>
           </div>
           <div>
-            <p class="qss-desc">Steam Link sürümü: 1.4.5.326</p>
-            <p class="qss-desc">Aygıtınızdaki sorunları giderin ve diğer Steam Link kullanıcılarıyla iletişime geçin: https://support.steampowered.com/steamlink</p>
+            <p class="qss-desc">Steam Link sürümü: 1.4.9.332</p>
+            <p class="qss-desc" id="qssSupportBody">Aygıtınızdaki sorunları giderin ve diğer Steam Link kullanıcılarıyla iletişime geçin: https://support.steampowered.com/steamlink</p>
             ${qr ? `<img class="qss-support-qr" src="${qr}" alt="Destek QR Kodu" />` : ''}
           </div>
         </div>`;
       bodyEl.querySelector('#qssSupWifi')?.addEventListener('click', () => {
-        bodyEl.querySelector('.qss-desc:nth-of-type(2)').textContent = "Ağınız için en iyi tecrübe adına kablolu bağlantı veya 5 GHz Wi-Fi kullanın ve modeme yakın olun.";
+        const el = bodyEl.querySelector('#qssSupportBody');
+        if (el) el.textContent = "Ağınız için en iyi tecrübe adına kablolu bağlantı veya 5 GHz Wi-Fi kullanın ve modeme yakın olun.";
       });
       bodyEl.querySelector('#qssSupTroubleshoot')?.addEventListener('click', () => {
-        bodyEl.querySelector('.qss-desc:nth-of-type(2)').textContent = "Steam istemcisinin açık, giriş yapılmış ve Remote Play ayarının etkin olduğundan emin olun.";
+        const el = bodyEl.querySelector('#qssSupportBody');
+        if (el) el.textContent = "Bilgisayarınızın açık, Steam istemcisinde giriş yapılmış ve Ayarlar > Remote Play seçeneğinin etkin olduğundan emin olun.";
       });
       bodyEl.querySelector('#qssSupProbe')?.addEventListener('click', () => {
         window.location.href = './probe.html';
@@ -929,24 +1600,24 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
+    // CPanelVirtualHere
     if (scr === 'virtualhere') {
       setHeader('VirtualHere Ayarları', { showBack: true, showHelp: false });
       bodyEl.innerHTML = `
         <div class="qss-center-col">
           ${iconImg('virtualHere', 'qss-tile-icon')}
-          <p class="qss-desc" style="text-align:center;">Takılı bir USB aygıtı yok.</p>
-          <p class="qss-desc" style="text-align:center;">Yarış direksiyonları ve kumanda kolları gibi USB cihazları, Steam Mağazasından satın alabileceğiniz VirtualHere kullanarak uzak bilgisayarla paylaşabilirsiniz.</p>
+          <p class="qss-desc qss-desc--center">Takılı bir USB aygıtı yok.</p>
+          <p class="qss-desc qss-desc--center">Yarış direksiyonları ve kumanda kolları gibi USB cihazları, Steam Mağazasından satın alabileceğiniz VirtualHere kullanarak uzak bilgisayarla paylaşabilirsiniz.</p>
         </div>`;
-      return;
     }
   }
 
-  // Tüm alt ekranlar için tam oyun kolu (D-Pad / Sol Analog / A / B) navigasyonu
+  // Tüm alt ekranlar için oyun kolu (D-Pad / Sol Analog / A / B) navigasyonu
   let lastNavAt = 0;
   let prevA = false;
   let prevB = false;
   function pollScreenGamepad() {
-    if (!hostEl.hidden && navigator.getGamepads) {
+    if (!hostEl.hidden && (!cpDialog || !cpDialog.open) && navigator.getGamepads) {
       const pad = [...navigator.getGamepads()].find(Boolean);
       if (pad) {
         const now = performance.now();
@@ -983,7 +1654,7 @@ export function initOfficialScreens(bridgeApi) {
   requestAnimationFrame(pollScreenGamepad);
 
   window.addEventListener('keydown', (e) => {
-    if (!hostEl.hidden && e.key === 'Escape') {
+    if (!hostEl.hidden && (!cpDialog || !cpDialog.open) && e.key === 'Escape') {
       e.preventDefault();
       goBack();
     }
@@ -994,6 +1665,15 @@ export function initOfficialScreens(bridgeApi) {
   return {
     navigate,
     goBack,
+    currentScreen,
+    setConnectingStatus: (msg) => {
+      const el = bodyEl.querySelector('#qssConnectingText');
+      if (el && msg) el.textContent = msg;
+    },
+    showDialog,
+    closeDialog,
+    setDialogError,
+    isDialogOpen: () => Boolean(cpDialog?.open),
     refresh: () => {
       applyHomeTurkishStrings();
       if (!hostEl.hidden) renderCurrent();

@@ -140,10 +140,18 @@ export function dispatchInputMessage(msg, steamSession) {
       slot: msg.slot ?? msg.i ?? 0,
       buttons: msg.buttons ?? msg.b ?? [],
       axes: msg.axes ?? msg.a ?? [],
+      triggers: msg.triggers ?? null,
       kind: msg.kind || msg.k,
-      gyro: msg.gyro || null,
-      accel: msg.accel || null,
-      touch: msg.touch || null,
+      controllerKind: msg.controllerKind || msg.ck || msg.kind || msg.k,
+      extraButtons: msg.extraButtons ?? msg.eb ?? 0,
+      gyro: msg.gyro || msg.imu?.gyro || null,
+      accel: msg.accel || msg.imu?.accel || null,
+      imu: msg.imu || null,
+      touch: msg.touch || msg.touchpad?.fingers || null,
+      touchpad: msg.touchpad || null,
+      battery: msg.battery || null,
+      seq: msg.seq,
+      sensorTimestamp: msg.sensorTimestamp ?? msg.timestampUs ?? msg.imu?.timestampUs,
     });
   }
 
@@ -441,6 +449,13 @@ export function createBridgeSession(options = {}) {
         strong,
         weak,
         durationMs,
+      });
+    });
+
+    session.on('dualsense-feedback', (feedback = {}) => {
+      sendControl({
+        ...feedback,
+        type: 'dualsense-feedback',
       });
     });
 

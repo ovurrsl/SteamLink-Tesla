@@ -5,9 +5,45 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_URL = 'https://repo.steampowered.com/steamlink/latest/steamlink-1.4.5.326.tgz';
 export const VENDOR_SCHEMA_VERSION = 2;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+
+let cachedZstdCliAvailable = null;
+
+export function canDecompressZstd() {
+  if (typeof zlib.zstdDecompressSync === 'function') return true;
+  if (cachedZstdCliAvailable === null) {
+    try {
+      const probe = spawnSync('zstd', ['--version'], { stdio: 'ignore' });
+      cachedZstdCliAvailable = probe.status === 0;
+    } catch {
+      cachedZstdCliAvailable = false;
+    }
+  }
+  return cachedZstdCliAvailable;
+}
+
+export function decompressZstdBuffer(raw) {
+  if (typeof zlib.zstdDecompressSync === 'function') {
+    return zlib.zstdDecompressSync(raw);
+  }
+  if (canDecompressZstd()) {
+    const res = spawnSync('zstd', ['-d', '-c', '--quiet'], {
+      input: raw,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    if (res.status === 0 && Buffer.isBuffer(res.stdout) && res.stdout.length > 0) {
+      return res.stdout;
+    }
+  }
+  return null;
+}
 
 export const NOTO_FONT_SOURCES = [
   {
@@ -96,60 +132,84 @@ export function extractColors(buffer) {
 /**
  * Qt binary içindeki gömülü qt_resource_struct / qt_resource_name / qt_resource_data
  * tablosunu dinamik olarak bulup tüm Qt kaynaklarını (zlib + zstd sıkıştırmalılar dahil) çıkarır.
+ * Node 22.14.0 gibi zstd desteği olmayan ortamlarda flags=4 girdilerini bozuk yazmak yerine atlar.
  */
-export function extractQtResources(buffer) {
-  const nameStart = buffer.indexOf(VERSION_NAME_SIG);
-  if (nameStart < 0) return [];
-
+export function extractQtResourcesDetailed(buffer) {
   let structStart = -1;
-  for (let pad = 0; pad <= 16; pad += 2) {
-    let p = nameStart - pad;
-    while (p - 22 >= Math.max(0, nameStart - 120_000)) {
-      p -= 22;
+  let nameStart = -1;
+  let dataStart = -1;
+
+  let searchFrom = 0;
+  while (searchFrom < buffer.length) {
+    const versionHit = buffer.indexOf(VERSION_NAME_SIG, searchFrom);
+    if (versionHit < 0) break;
+    searchFrom = versionHit + 2;
+
+    const minStruct = Math.max(0, versionHit - 120_000);
+    for (let p = versionHit - 44; p >= minStruct; p--) {
       if (
-        buffer[p] === 0 && buffer[p + 1] === 0 && buffer[p + 2] === 0 && buffer[p + 3] === 0 &&
-        buffer[p + 4] === 0 && buffer[p + 5] === 2
+        buffer[p] !== 0 || buffer[p + 1] !== 0 || buffer[p + 2] !== 0 || buffer[p + 3] !== 0 ||
+        buffer[p + 4] !== 0 || buffer[p + 5] !== 2
       ) {
-        const cnt = buffer.readUInt32BE(p + 6);
-        const first = buffer.readUInt32BE(p + 10);
-        if (cnt >= 1 && cnt < 100 && first === 1 && p + 22 < nameStart - pad) {
-          const f1Flags = buffer.readUInt16BE(p + 22 + 4);
-          const f1DataOff = buffer.readUInt32BE(p + 22 + 10);
-          if ((f1Flags & 2) === 0 && f1DataOff === 0) {
-            structStart = p;
+        continue;
+      }
+      const cnt = buffer.readUInt32BE(p + 6);
+      const first = buffer.readUInt32BE(p + 10);
+      if (cnt < 1 || cnt >= 100 || first !== 1) continue;
+
+      let matchedNameStart = -1;
+      for (let entryIdx = 1; entryIdx <= Math.min(cnt + 2, 6); entryIdx++) {
+        const ep = p + entryIdx * 22;
+        if (ep + 22 > versionHit) break;
+        const eNameOff = buffer.readUInt32BE(ep);
+        const eFlags = buffer.readUInt16BE(ep + 4);
+        const eDataOff = buffer.readUInt32BE(ep + 10);
+        if ((eFlags & 2) !== 0 || eDataOff !== 0) continue;
+        const candNameStart = versionHit - eNameOff;
+        if (candNameStart >= p + 44 && (candNameStart - p) % 22 <= 16) {
+          matchedNameStart = candNameStart;
+          break;
+        }
+      }
+      if (matchedNameStart < 0) continue;
+
+      let pName = matchedNameStart;
+      while (pName + 6 <= buffer.length) {
+        const len = buffer.readUInt16BE(pName);
+        if (len === 0 || len > 160 || pName + 6 + len * 2 > buffer.length) break;
+        pName += 6 + len * 2;
+      }
+
+      let foundDataStart = -1;
+      for (let probe = pName; probe < Math.min(buffer.length - 12, pName + 32); probe++) {
+        const len = buffer.readUInt32BE(probe);
+        if (len > 0 && len < 64 && probe + 4 + len <= buffer.length) {
+          const sample = buffer.subarray(probe + 4, probe + 4 + len).toString('utf8');
+          if (/^\d+\.\d+\.\d+/.test(sample)) {
+            foundDataStart = probe;
             break;
           }
         }
       }
-    }
-    if (structStart >= 0) break;
-  }
-  if (structStart < 0) return [];
-
-  // qt_resource_name tablosunun sonunu bul
-  let pName = nameStart;
-  while (pName + 6 < buffer.length) {
-    const len = buffer.readUInt16BE(pName);
-    if (len === 0 || len > 160 || pName + 6 + len * 2 > buffer.length) break;
-    pName += 6 + len * 2;
-  }
-
-  let dataStart = -1;
-  for (let probe = pName; probe < Math.min(buffer.length - 12, pName + 32); probe++) {
-    const len = buffer.readUInt32BE(probe);
-    if (len > 0 && len < 64) {
-      const sample = buffer.subarray(probe + 4, probe + 4 + len).toString('utf8');
-      if (/^\d+\.\d+\.\d+/.test(sample)) {
-        dataStart = probe;
+      if (foundDataStart >= 0) {
+        structStart = p;
+        nameStart = matchedNameStart;
+        dataStart = foundDataStart;
         break;
       }
     }
+    if (structStart >= 0) break;
   }
-  if (dataStart < 0) return [];
+
+  if (structStart < 0 || nameStart < 0 || dataStart < 0) {
+    return { entries: [], skippedZstd: [] };
+  }
 
   const readName = (off) => {
     const p = nameStart + off;
+    if (p < 0 || p + 6 > buffer.length) return '';
     const len = buffer.readUInt16BE(p);
+    if (len === 0 || p + 6 + len * 2 > buffer.length) return '';
     const slice = buffer.subarray(p + 6, p + 6 + len * 2);
     const swapped = Buffer.allocUnsafe(slice.length);
     for (let i = 0; i < slice.length; i += 2) {
@@ -161,6 +221,7 @@ export function extractQtResources(buffer) {
 
   const readEntry = (idx) => {
     const p = structStart + idx * 22;
+    if (p < 0 || p + 22 > nameStart) return null;
     const nameOff = buffer.readUInt32BE(p);
     const flags = buffer.readUInt16BE(p + 4);
     if (flags & 2) {
@@ -180,9 +241,11 @@ export function extractQtResources(buffer) {
     };
   };
 
-  const out = [];
+  const entries = [];
+  const skippedZstd = [];
   const walk = (idx, prefix) => {
     const e = readEntry(idx);
+    if (!e) return;
     if (e.dir) {
       const cur = prefix + (e.name ? `/${e.name}` : '');
       for (let i = 0; i < e.cnt; i++) walk(e.first + i, cur);
@@ -196,19 +259,28 @@ export function extractQtResources(buffer) {
     if (p + 4 + size > buffer.length) return;
     let raw = buffer.subarray(p + 4, p + 4 + size);
     try {
-      if ((e.flags & 4) && typeof zlib.zstdDecompressSync === 'function') {
-        raw = zlib.zstdDecompressSync(raw);
+      if (e.flags & 4) {
+        const decompressed = decompressZstdBuffer(raw);
+        if (!decompressed) {
+          skippedZstd.push(resourcePath);
+          return;
+        }
+        raw = decompressed;
       } else if (e.flags & 1) {
         raw = zlib.inflateSync(raw.subarray(4));
       }
     } catch {
       return;
     }
-    out.push({ resourcePath, bytes: Buffer.from(raw), flags: e.flags });
+    entries.push({ resourcePath, bytes: Buffer.from(raw), flags: e.flags });
   };
 
   walk(0, '');
-  return out;
+  return { entries, skippedZstd };
+}
+
+export function extractQtResources(buffer) {
+  return extractQtResourcesDetailed(buffer).entries;
 }
 
 export function parseQssMetrics(qssText) {
@@ -270,7 +342,17 @@ function roleForName(name) {
   return null;
 }
 
-export function buildManifest({ pngs = [], svgs = [], names = [], colors = [], qrcFiles = [], fonts = [], qss = null }) {
+const TOUCH_ICON_MAP = {
+  'link_touch_iconpower.svg': ['power', 'touch-power'],
+  'srp_controlleroverlay_audiotrack.svg': ['audio', 'touch-audio'],
+  'srp_controlleroverlay_iconmovemouse_default.svg': ['mouse', 'touch-mouse'],
+  'srp_controlleroverlay_iconmovemouseoff_default.svg': ['mouseOff', 'touch-mouse-off'],
+  'srp_controlleroverlay_iconmousespeed1_default.svg': ['mouseSpeed1', 'touch-mouse-speed-1'],
+  'srp_controlleroverlay_iconmousespeed3_default.svg': ['mouseSpeed3', 'touch-mouse-speed-3'],
+  'diagonal_line.svg': ['diagonalLine', 'touch-diagonal-line'],
+};
+
+export function buildManifest({ pngs = [], svgs = [], names = [], colors = [], qrcFiles = [], fonts = [], qss = null, skippedZstd = [] }) {
   const roles = {};
   const qrcMap = {};
   for (const q of qrcFiles) {
@@ -293,10 +375,11 @@ export function buildManifest({ pngs = [], svgs = [], names = [], colors = [], q
     const file = `icons/svg-${String(index).padStart(3, '0')}.svg`;
     const docMatch = svg.match(/sodipodi:docname="([^"]+)"/);
     const docname = docMatch ? docMatch[1] : null;
-    if (docname === 'link_touch_iconpower.svg' && !touchIcons.power) touchIcons.power = file;
-    if (docname === 'srp_controlleroverlay_audiotrack.svg' && !touchIcons.audio) touchIcons.audio = file;
-    if (docname === 'srp_controlleroverlay_iconmovemouse_default.svg' && !touchIcons.mouse) touchIcons.mouse = file;
-    return { file, bytes: Buffer.byteLength(svg), role: null, docname };
+    const mapped = docname ? TOUCH_ICON_MAP[docname] : null;
+    if (mapped && !touchIcons[mapped[0]]) {
+      touchIcons[mapped[0]] = file;
+    }
+    return { file, bytes: Buffer.byteLength(svg), role: mapped ? mapped[1] : null, docname };
   });
 
   // Gerçek QRC kaynak adları varsa rolleri bunlara bağla (eksiksiz harita)
@@ -408,7 +491,9 @@ export function buildManifest({ pngs = [], svgs = [], names = [], colors = [], q
       qrc: qrcFiles.length,
       names: mergedNames.length,
       fonts: fonts.length,
+      ...(skippedZstd.length ? { zstdSkipped: skippedZstd.length } : {}),
     },
+    ...(skippedZstd.length ? { skippedZstd } : {}),
     resourceNames: mergedNames,
     resources: qrcMap,
     colors,
@@ -470,8 +555,8 @@ export async function ensureNotoFonts(outDir, { allowDownload = true } = {}) {
   return installed;
 }
 
-export function writeExtractedToDir({ pngs, svgs, names, colors, qrcFiles = [], fonts = [], qss = null }, outDir) {
-  const manifest = buildManifest({ pngs, svgs, names, colors, qrcFiles, fonts, qss });
+export function writeExtractedToDir({ pngs, svgs, names, colors, qrcFiles = [], fonts = [], qss = null, skippedZstd = [] }, outDir) {
+  const manifest = buildManifest({ pngs, svgs, names, colors, qrcFiles, fonts, qss, skippedZstd });
   fs.mkdirSync(path.join(outDir, 'images'), { recursive: true });
   fs.mkdirSync(path.join(outDir, 'icons'), { recursive: true });
 
@@ -492,15 +577,193 @@ export function writeExtractedToDir({ pngs, svgs, names, colors, qrcFiles = [], 
   return manifest;
 }
 
+export function extractFromBinaryBuffers(buffers, outDir, fonts = []) {
+  const pngs = [];
+  const svgs = [];
+  const namesSet = new Set();
+  const colors = new Set();
+  const qrcByPath = new Map();
+  const skippedSet = new Set();
+  let qss = null;
+
+  for (const buf of buffers) {
+    if (!Buffer.isBuffer(buf) || buf.length === 0) continue;
+    pngs.push(...extractPngs(buf));
+    svgs.push(...extractSvgs(buf));
+    for (const n of extractResourceNames(buf)) namesSet.add(n);
+    for (const c of extractColors(buf)) colors.add(c);
+    const { entries, skippedZstd } = extractQtResourcesDetailed(buf);
+    for (const s of skippedZstd) skippedSet.add(s);
+    for (const q of entries) {
+      if (!qrcByPath.has(q.resourcePath)) qrcByPath.set(q.resourcePath, q);
+      if (q.resourcePath === '/resources/shell.qss' && !qss) {
+        qss = parseQssMetrics(q.bytes.toString('utf8'));
+      }
+    }
+  }
+
+  return writeExtractedToDir(
+    {
+      pngs,
+      svgs,
+      names: [...namesSet],
+      colors: [...colors],
+      qrcFiles: [...qrcByPath.values()],
+      fonts,
+      qss,
+      skippedZstd: [...skippedSet],
+    },
+    outDir,
+  );
+}
+
 export function extractFromBinaryBuffer(buf, outDir, fonts = []) {
-  const pngs = extractPngs(buf);
-  const svgs = extractSvgs(buf);
-  const names = extractResourceNames(buf);
-  const colors = extractColors(buf);
-  const qrcFiles = extractQtResources(buf);
-  const qssItem = qrcFiles.find((q) => q.resourcePath === '/resources/shell.qss');
-  const qss = qssItem ? parseQssMetrics(qssItem.bytes.toString('utf8')) : null;
-  return writeExtractedToDir({ pngs, svgs, names, colors, qrcFiles, fonts, qss }, outDir);
+  return extractFromBinaryBuffers([buf], outDir, fonts);
+}
+
+/**
+ * Saf JS ZIP okuyucu (harici `unzip` gerektirmez; `.zip`, `.apk` ve `.xapk` destekler).
+ */
+export function parseZipEntries(zipBuffer) {
+  if (!Buffer.isBuffer(zipBuffer) || zipBuffer.length < 22) {
+    throw new Error('Geçersiz ZIP arşivi');
+  }
+  const minEocd = Math.max(0, zipBuffer.length - 65_557);
+  let eocdOffset = -1;
+  for (let i = zipBuffer.length - 22; i >= minEocd; i--) {
+    if (zipBuffer.readUInt32LE(i) === 0x06054b50) {
+      const cdSize = zipBuffer.readUInt32LE(i + 12);
+      const cdOffset = zipBuffer.readUInt32LE(i + 16);
+      if (cdOffset + cdSize <= i) {
+        eocdOffset = i;
+        break;
+      }
+    }
+  }
+  if (eocdOffset < 0) throw new Error('ZIP End of Central Directory bulunamadı');
+
+  const totalEntries = zipBuffer.readUInt16LE(eocdOffset + 10);
+  const cdOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
+  const entries = [];
+  let p = cdOffset;
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (p + 46 > eocdOffset || zipBuffer.readUInt32LE(p) !== 0x02014b50) {
+      throw new Error('ZIP Central Directory bozuk');
+    }
+    const method = zipBuffer.readUInt16LE(p + 10);
+    const compressedSize = zipBuffer.readUInt32LE(p + 20);
+    const uncompressedSize = zipBuffer.readUInt32LE(p + 24);
+    const nameLen = zipBuffer.readUInt16LE(p + 28);
+    const extraLen = zipBuffer.readUInt16LE(p + 30);
+    const commentLen = zipBuffer.readUInt16LE(p + 32);
+    const localHeaderOffset = zipBuffer.readUInt32LE(p + 42);
+    const name = zipBuffer.subarray(p + 46, p + 46 + nameLen).toString('utf8');
+    p += 46 + nameLen + extraLen + commentLen;
+
+    entries.push({
+      name,
+      isDirectory: name.endsWith('/'),
+      method,
+      compressedSize,
+      uncompressedSize,
+      readBuffer() {
+        if (localHeaderOffset + 30 > zipBuffer.length || zipBuffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+          throw new Error(`ZIP Local File Header okunamadı: ${name}`);
+        }
+        const lfhNameLen = zipBuffer.readUInt16LE(localHeaderOffset + 26);
+        const lfhExtraLen = zipBuffer.readUInt16LE(localHeaderOffset + 28);
+        const dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
+        const dataEnd = dataStart + compressedSize;
+        if (dataEnd > zipBuffer.length) {
+          throw new Error(`ZIP girdi boyutu taşması: ${name}`);
+        }
+        const raw = zipBuffer.subarray(dataStart, dataEnd);
+        if (method === 0) return Buffer.from(raw);
+        if (method === 8) return zlib.inflateRawSync(raw);
+        throw new Error(`Desteklenmeyen ZIP sıkıştırma yöntemi (${method}): ${name}`);
+      },
+    });
+  }
+  return entries;
+}
+
+function collectSteamLinkBinariesFromZip(zipBuffer, outBuffers = []) {
+  const entries = parseZipEntries(zipBuffer);
+  // Önce libshell*.so, ardından libmain*.so veya bin/steamlink bul
+  const targetEntries = entries.filter((e) => !e.isDirectory && (
+    /(?:^|\/)lib\/[^/]+\/libshell[^/]*\.so$/i.test(e.name) ||
+    /(?:^|\/)lib\/[^/]+\/libmain\.so$/i.test(e.name) ||
+    /(?:^|\/)bin\/steamlink$/i.test(e.name)
+  ));
+  targetEntries.sort((a, b) => {
+    const score = (n) => (/libshell/i.test(n) ? 0 : (/libmain/i.test(n) ? 1 : 2));
+    return score(a.name) - score(b.name);
+  });
+  for (const entry of targetEntries) {
+    outBuffers.push(entry.readBuffer());
+  }
+
+  // XAPK içindeki iç APK paketlerini (ör. config.arm64_v8a.apk) aç
+  const nestedApks = entries.filter((e) => !e.isDirectory && /\.apk$/i.test(e.name));
+  nestedApks.sort((a, b) => {
+    const score = (n) => (/arm64/i.test(n) ? 0 : (/armeabi/i.test(n) ? 1 : 2));
+    return score(a.name) - score(b.name);
+  });
+  for (const apk of nestedApks) {
+    collectSteamLinkBinariesFromZip(apk.readBuffer(), outBuffers);
+  }
+  return outBuffers;
+}
+
+export function extractFromPackageBuffer(buf, outDir, fonts = []) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4) {
+    throw new Error('Geçersiz paket arabelleği');
+  }
+  // ZIP / APK / XAPK (PK..)
+  if (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
+    const binaries = collectSteamLinkBinariesFromZip(buf);
+    if (!binaries.length) {
+      throw new Error('APK/XAPK içinde libshell/libmain veya bin/steamlink bulunamadı');
+    }
+    return extractFromBinaryBuffers(binaries, outDir, fonts);
+  }
+  // GZIP / .tgz (1f 8b)
+  if (buf[0] === 0x1f && buf[1] === 0x8b) {
+    const bin = findSteamLinkBinaryInTarGz(buf);
+    if (!bin) throw new Error('Arşiv içinde bin/steamlink bulunamadı');
+    return extractFromBinaryBuffer(bin, outDir, fonts);
+  }
+  // Ham ELF ikili dosyası
+  return extractFromBinaryBuffer(buf, outDir, fonts);
+}
+
+export function extractFromPackageFile(packagePath, outDir, fonts = []) {
+  const buf = fs.readFileSync(packagePath);
+  return extractFromPackageBuffer(buf, outDir, fonts);
+}
+
+export function findLocalPackagePath(outDir = '') {
+  const candidates = [];
+  if (process.env.STEAMLINK_PACKAGE_PATH) {
+    candidates.push(path.resolve(process.env.STEAMLINK_PACKAGE_PATH));
+  }
+  candidates.push(
+    path.resolve(__dirname, '../../Steam+Link_1.4.9_APKPure.xapk'),
+    path.resolve(__dirname, '../Steam+Link_1.4.9_APKPure.xapk'),
+  );
+  if (outDir) {
+    candidates.push(
+      path.resolve(outDir, '../../../Steam+Link_1.4.9_APKPure.xapk'),
+      path.resolve(outDir, '../../Steam+Link_1.4.9_APKPure.xapk'),
+    );
+  }
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) return c;
+    } catch {}
+  }
+  return null;
 }
 
 export function extractTree(rootDir, outDir, fonts = []) {
@@ -509,7 +772,8 @@ export function extractTree(rootDir, outDir, fonts = []) {
   const svgs = [];
   const names = [];
   const colors = new Set();
-  const qrcFiles = [];
+  const qrcByPath = new Map();
+  const skippedSet = new Set();
   let qss = null;
 
   for (const file of files) {
@@ -521,22 +785,40 @@ export function extractTree(rootDir, outDir, fonts = []) {
       pngs.push({ width, height, bytes: buf, sourceName: path.basename(file) });
     } else if (ext === '.svg') {
       svgs.push(buf.toString('utf8'));
-    } else if (ext === '.apk' || ext === '.zip') {
-      // caller unpacks archives before extractTree
+    } else if (ext === '.apk' || ext === '.zip' || ext === '.xapk') {
+      for (const bin of collectSteamLinkBinariesFromZip(buf)) {
+        pngs.push(...extractPngs(bin));
+        svgs.push(...extractSvgs(bin));
+        for (const n of extractResourceNames(bin)) names.push(n);
+        for (const color of extractColors(bin)) colors.add(color);
+        const { entries, skippedZstd } = extractQtResourcesDetailed(bin);
+        for (const s of skippedZstd) skippedSet.add(s);
+        for (const q of entries) {
+          if (!qrcByPath.has(q.resourcePath)) qrcByPath.set(q.resourcePath, q);
+          if (q.resourcePath === '/resources/shell.qss' && !qss) {
+            qss = parseQssMetrics(q.bytes.toString('utf8'));
+          }
+        }
+      }
     } else {
       pngs.push(...extractPngs(buf));
       svgs.push(...extractSvgs(buf));
       names.push(...extractResourceNames(buf));
       for (const color of extractColors(buf)) colors.add(color);
-      const qrc = extractQtResources(buf);
-      if (qrc.length) {
-        qrcFiles.push(...qrc);
-        const qssEntry = qrc.find((q) => q.resourcePath === '/resources/shell.qss');
-        if (qssEntry && !qss) qss = parseQssMetrics(qssEntry.bytes.toString('utf8'));
+      const { entries, skippedZstd } = extractQtResourcesDetailed(buf);
+      for (const s of skippedZstd) skippedSet.add(s);
+      for (const q of entries) {
+        if (!qrcByPath.has(q.resourcePath)) qrcByPath.set(q.resourcePath, q);
+        if (q.resourcePath === '/resources/shell.qss' && !qss) {
+          qss = parseQssMetrics(q.bytes.toString('utf8'));
+        }
       }
     }
   }
-  return writeExtractedToDir({ pngs, svgs, names, colors: [...colors], qrcFiles, fonts, qss }, outDir);
+  return writeExtractedToDir(
+    { pngs, svgs, names, colors: [...colors], qrcFiles: [...qrcByPath.values()], fonts, qss, skippedZstd: [...skippedSet] },
+    outDir,
+  );
 }
 
 /**
@@ -578,26 +860,98 @@ export function copyDirRecursive(srcDir, destDir) {
   }
 }
 
+function safeResolveInDir(rootDir, relName) {
+  const cleanRel = String(relName || '').replace(/^[/\\]+/, '');
+  const resolved = path.resolve(rootDir, cleanRel);
+  const rootResolved = path.resolve(rootDir);
+  if (resolved !== rootResolved && !resolved.startsWith(rootResolved + path.sep)) {
+    throw new Error(`Güvensiz arşiv yolu engellendi: ${relName}`);
+  }
+  return resolved;
+}
+
 export function unpackArchiveToDir(archivePath, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
-  if (archivePath.endsWith('.zip') || archivePath.endsWith('.apk')) {
-    const result = spawnSync('unzip', ['-q', '-o', archivePath, '-d', destDir], { stdio: 'inherit' });
-    if (result.status !== 0) throw new Error('APK/zip açılamadı');
+  const lower = archivePath.toLowerCase();
+  if (lower.endsWith('.zip') || lower.endsWith('.apk') || lower.endsWith('.xapk')) {
+    const entries = parseZipEntries(fs.readFileSync(archivePath));
+    for (const entry of entries) {
+      if (entry.isDirectory) {
+        fs.mkdirSync(safeResolveInDir(destDir, entry.name), { recursive: true });
+        continue;
+      }
+      const target = safeResolveInDir(destDir, entry.name);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, entry.readBuffer());
+    }
     return;
   }
+
+  const buf = fs.readFileSync(archivePath);
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    const tar = zlib.gunzipSync(buf);
+    let offset = 0;
+    let longName = null;
+    while (offset + 512 <= tar.length) {
+      const header = tar.subarray(offset, offset + 512);
+      if (header.every((b) => b === 0)) break;
+      const rawName = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
+      const prefix = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '');
+      const fullName = longName || (prefix ? `${prefix}/${rawName}` : rawName);
+      longName = null;
+      const sizeStr = header.subarray(124, 136).toString('utf8').replace(/\0.*$/, '').trim();
+      const size = sizeStr ? parseInt(sizeStr, 8) : 0;
+      const typeFlag = String.fromCharCode(header[156] || 48);
+      offset += 512;
+      if (typeFlag === 'L') {
+        longName = tar.subarray(offset, offset + size).toString('utf8').replace(/\0.*$/, '');
+      } else if ((typeFlag === '0' || typeFlag === '\0') && fullName) {
+        const target = safeResolveInDir(destDir, fullName);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, tar.subarray(offset, offset + size));
+      } else if (typeFlag === '5' && fullName) {
+        fs.mkdirSync(safeResolveInDir(destDir, fullName), { recursive: true });
+      }
+      offset += Math.ceil(size / 512) * 512;
+    }
+    return;
+  }
+
   const result = spawnSync('tar', ['-xzf', archivePath, '-C', destDir], { stdio: 'inherit' });
   if (result.status !== 0) throw new Error('Arşiv açılamadı');
+}
+
+function isValidExtractedFile(filePath) {
+  if (!fs.existsSync(filePath)) return false;
+  const head = fs.readFileSync(filePath).subarray(0, 4);
+  if (head.length >= 4 && head.equals(ZSTD_MAGIC)) return false;
+  return true;
+}
+
+function isValidCachedManifest(outDir, existing) {
+  if (!existing || existing.schemaVersion < VENDOR_SCHEMA_VERSION) return false;
+  if (!existing.roles?.play) return false;
+  if (!existing.roles?.touchIcons?.power || !existing.roles?.touchIcons?.mouseOff) return false;
+  if (!fs.existsSync(path.join(outDir, 'fonts', 'NotoSans-Regular.ttf'))) return false;
+  const qssPath = path.join(outDir, 'resources', 'shell.qss');
+  if (fs.existsSync(qssPath) && !isValidExtractedFile(qssPath)) return false;
+  if (existing.roles?.settings) {
+    const settingsPath = path.join(outDir, existing.roles.settings);
+    if (!isValidExtractedFile(settingsPath)) return false;
+  }
+  return true;
 }
 
 let inFlightEnsure = null;
 
 /**
- * outDir içinde geçerli V2 vendor-steamlink manifest'i yoksa Valve CDN'den bir kez indirip çıkarır.
+ * outDir içinde geçerli V2 vendor-steamlink manifest'i yoksa yerel APK/XAPK veya Valve CDN'den çıkarır.
  */
 export async function ensureVendorAssets({
   outDir,
   copyTo = null,
   url = DEFAULT_URL,
+  file = null,
   allowDownload = true,
   force = false,
 } = {}) {
@@ -607,26 +961,29 @@ export async function ensureVendorAssets({
   if (!force && fs.existsSync(manifestPath)) {
     try {
       const existing = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-      const hasFonts = fs.existsSync(path.join(outDir, 'fonts', 'NotoSans-Regular.ttf'));
-      if (existing.schemaVersion >= VENDOR_SCHEMA_VERSION && existing.roles?.play && hasFonts) {
+      if (isValidCachedManifest(outDir, existing)) {
         if (copyTo) copyDirRecursive(outDir, copyTo);
         return existing;
       }
     } catch {}
   }
 
-  if (!allowDownload) return null;
+  const explicitFile = file || (url === DEFAULT_URL ? findLocalPackagePath(outDir) : null);
+  if (!allowDownload && !explicitFile) return null;
   if (inFlightEnsure) return inFlightEnsure;
 
   inFlightEnsure = (async () => {
-    const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-    if (!res.ok) throw new Error(`Valve CDN indirme hatası: HTTP ${res.status}`);
-    const tgzBuf = Buffer.from(await res.arrayBuffer());
-    const bin = findSteamLinkBinaryInTarGz(tgzBuf);
-    if (!bin) throw new Error('Arşiv içinde bin/steamlink bulunamadı');
     fs.mkdirSync(outDir, { recursive: true });
-    const fonts = await ensureNotoFonts(outDir, { allowDownload: true });
-    const manifest = extractFromBinaryBuffer(bin, outDir, fonts);
+    const fonts = await ensureNotoFonts(outDir, { allowDownload });
+    let manifest;
+    if (explicitFile) {
+      manifest = extractFromPackageFile(path.resolve(explicitFile), outDir, fonts);
+    } else {
+      const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+      if (!res.ok) throw new Error(`Valve CDN indirme hatası: HTTP ${res.status}`);
+      const pkgBuf = Buffer.from(await res.arrayBuffer());
+      manifest = extractFromPackageBuffer(pkgBuf, outDir, fonts);
+    }
     if (copyTo) copyDirRecursive(outDir, copyTo);
     return manifest;
   })();

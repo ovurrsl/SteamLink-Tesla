@@ -1,18 +1,24 @@
-/* Official Steam Link home proportions on a 1024×498 stage, scaled to the viewport. */
+/* Resmi Steam Link 1.4.9 / 1.4.5 QSS Ana Ekran (CPanelMain) — Duyarlı Tesla & Masaüstü Ölçekleme
+   Referans görünümler: 1280x720 (QSS tabanı), 1254x784 (Tesla ana), 773x601 (Tesla bölünmüş), 1920x1200 (Tesla tam ekran) */
 :root {
   --sl-bg-0: #071e44;
   --sl-bg-1: #0b3a7a;
   --sl-bg-2: #1565c0;
-  --sl-btn: #1a5fa8;
-  --sl-play: #1a9fff;
-  --sl-ok: #4cb848;
-  --sl-bad: #c44747;
-  --sl-muted: rgba(255, 255, 255, 0.78);
+  --sl-btn: rgba(7, 141, 219, 0.5);
+  --sl-btn-selected: #0099E6;
+  --sl-btn-hover: #1AB2FF;
+  --sl-btn-pressed: #33AAFF;
+  --sl-play: #0099E6;
+  --sl-ok: #59BF40;
+  --sl-bad: #E02728;
+  --sl-muted: #bbc5cd;
+  --sl-status-muted: #9dacb8;
+  --sl-font: "Noto Sans", "Motiva Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 html, body {
   background: #071e44;
-  font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", sans-serif;
+  font-family: var(--sl-font);
 }
 
 .sl-bg {
@@ -22,13 +28,22 @@ html, body {
     radial-gradient(900px 520px at 78% 88%, var(--sl-bg-2) 0%, transparent 62%),
     radial-gradient(700px 480px at 8% 0%, #062044 0%, transparent 55%),
     linear-gradient(128deg, var(--sl-bg-0) 0%, var(--sl-bg-1) 42%, var(--sl-bg-2) 100%);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
   overflow: hidden;
+  pointer-events: none;
 }
+
+html[data-vendor-theme="1"] .sl-bg {
+  background-image: var(--sl-vendor-bg);
+}
+
 .bokeh {
   position: absolute;
   border-radius: 50%;
   filter: blur(28px);
-  opacity: 0.45;
+  opacity: 0.42;
 }
 .b1 { width: 280px; height: 280px; left: -40px; top: -60px; background: #0a2f66; }
 .b2 { width: 220px; height: 220px; right: 8%; bottom: -40px; background: #3d8fe8; opacity: 0.35; }
@@ -36,87 +51,177 @@ html, body {
 .b4 { width: 120px; height: 120px; right: 18%; top: 8%; background: #7eb6ef; opacity: 0.28; }
 .b5 { width: 200px; height: 200px; left: 18%; bottom: 6%; background: #124888; opacity: 0.4; }
 
-.app { background: transparent; }
+html[data-vendor-theme="1"] .bokeh {
+  display: none;
+}
 
+.app {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  background: transparent;
+  overflow: hidden;
+}
+
+/* Duyarlı Ana Sahne (QFrame[type="Panel"]) */
 .home-stage {
-  position: absolute;
-  width: 1024px;
-  height: 498px;
-  transform-origin: top left;
-  color: #fff;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(18px, 4.2vh, 50px) clamp(20px, 3.9vw, 50px) clamp(12px, 2.4vh, 34px);
+  color: #ffffff;
+  overflow: hidden;
 }
+
+.sl-home-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: clamp(12px, 2vw, 24px);
+  flex-shrink: 0;
+}
+
+.sl-home-titles {
+  min-width: 0;
+}
+
 .sl-title {
-  position: absolute;
-  left: 34px;
-  top: 28px;
   margin: 0;
-  font-size: 64px;
-  font-weight: 700;
-  letter-spacing: -0.6px;
-  line-height: 1;
-}
-.sl-title-sm { font-size: 42px; top: 36px; }
-.sl-sub {
-  position: absolute;
-  left: 34px;
-  top: 108px;
-  margin: 0;
-  font-size: 18px;
+  font-size: clamp(38px, 5.8vw, 80px);
   font-weight: 500;
+  letter-spacing: -0.5px;
+  line-height: 1.04;
+  color: #ffffff;
+}
+
+.sl-sub {
+  margin: clamp(6px, 1.2vh, 14px) 0 0;
+  max-width: 86vw;
+  font-size: clamp(15px, 1.9vw, 26px);
+  font-weight: 400;
+  line-height: 1.3;
   color: var(--sl-muted);
 }
+
 .sl-top-actions {
-  position: absolute;
-  top: 36px;
-  right: 38px;
   display: flex;
-  gap: 16px;
+  align-items: center;
+  gap: clamp(8px, 1vw, 14px);
+  flex-shrink: 0;
 }
+
+/* MainPanelSettingsButton / MainPanelHelpButton (QSS 96x96 referans) */
 .sl-round {
-  width: 64px;
-  height: 64px;
+  width: clamp(52px, 7.2vw, 96px);
+  height: clamp(52px, 7.2vw, 96px);
+  min-width: 48px;
+  min-height: 48px;
   border: 0;
   border-radius: 50%;
   background: var(--sl-btn);
-  color: #fff;
-  font-size: 34px;
-  font-weight: 700;
+  color: #ffffff;
+  font-size: clamp(24px, 3vw, 42px);
+  font-weight: 600;
   display: grid;
   place-items: center;
   padding: 0;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
 }
-.sl-round svg { width: 34px; height: 34px; }
+.sl-round svg {
+  width: 54%;
+  height: 54%;
+}
+.sl-round:hover { background: var(--sl-btn-hover); }
+.sl-round:active { background: var(--sl-btn-pressed); }
 .sl-round:focus-visible,
-.sl-start:focus-visible,
-.sl-status:focus-visible,
-.host-row:focus-visible {
+.sl-round.gp-focus {
   outline: none;
-  box-shadow: 0 0 0 4px #fff;
+  background: var(--sl-btn-selected);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.72);
 }
-.sl-start {
-  position: absolute;
-  left: 34px;
-  top: 172px;
-  width: 245px;
-  height: 172px;
-  border: 0;
-  border-radius: 0;
-  background: var(--sl-play);
-  color: #fff;
+
+html[data-vendor-theme="1"] .sl-round.sl-has-vendor-icon {
+  background: transparent;
+}
+html[data-vendor-theme="1"] .sl-round.sl-has-vendor-icon:hover,
+html[data-vendor-theme="1"] .sl-round.sl-has-vendor-icon:focus-visible,
+html[data-vendor-theme="1"] .sl-round.sl-has-vendor-icon.gp-focus {
+  background: transparent;
+  box-shadow: none;
+}
+
+.sl-round-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+
+/* Ana Orta Alan: Sol Play + Devre Dışı İkonlar | Sağ 3 Durum Satırı */
+.sl-home-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 3.2vw, 48px);
+  margin-top: clamp(14px, 2.8vh, 32px);
+}
+
+.sl-play-col {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  padding-top: 28px;
-  gap: 16px;
+  flex-shrink: 0;
 }
+
+/* MainPanelPlayButton (QSS 315x210, iconSize 120x120, font 40px) */
+.sl-start {
+  width: clamp(208px, 24.6vw, 350px);
+  min-height: clamp(146px, 27vh, 232px);
+  padding: clamp(14px, 2.2vh, 24px) 18px;
+  border: 0;
+  border-radius: 0;
+  background: var(--sl-btn);
+  color: #ffffff;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 1.8vh, 18px);
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.sl-start:hover { background: var(--sl-btn-hover); }
+.sl-start:focus-visible,
+.sl-start.gp-focus,
+.sl-start[data-selected="1"] {
+  background: var(--sl-btn-selected);
+  outline: none !important;
+  box-shadow: none !important;
+}
+.sl-start:active { background: var(--sl-btn-pressed); }
+
 .sl-play-badge {
-  width: 74px;
-  height: 74px;
+  width: clamp(66px, 8.8vw, 120px);
+  height: clamp(66px, 8.8vw, 120px);
   border-radius: 50%;
-  background: #fff;
+  background: #ffffff;
   display: grid;
   place-items: center;
+  flex-shrink: 0;
+}
+.sl-play-badge.sl-play-badge-themed {
+  background: transparent;
+  border-radius: 0;
 }
 .sl-play-tri {
   width: 0;
@@ -126,762 +231,308 @@ html, body {
   border-width: 14px 0 14px 24px;
   border-color: transparent transparent transparent var(--sl-play);
 }
-.sl-start-label { font-size: 24px; font-weight: 700; }
-.sl-status {
-  position: absolute;
-  left: 320px;
-  width: 360px;
-  height: 48px;
-  border: 0;
-  background: transparent;
-  color: #fff;
-  padding: 0;
-  text-align: left;
+.sl-play-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
 }
-#btnHostRow { top: 187px; }
-#btnPadRow { top: 251px; }
-#btnNetRow { top: 315px; }
-.sl-status-icon { position: absolute; left: 8px; top: 8px; width: 32px; height: 32px; }
-.sl-status-label {
-  position: absolute;
-  left: 76px;
-  top: 12px;
-  font-size: 19px;
-  font-weight: 700;
+.sl-start-label {
+  font-size: clamp(20px, 2.7vw, 38px);
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
   white-space: nowrap;
 }
-.sl-mark {
+
+/* MainPanelDisabledIconArea */
+.sl-disabled-area {
+  margin-top: clamp(8px, 1.4vh, 14px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 36px;
+}
+.sl-disabled-area img {
+  width: clamp(30px, 3.6vw, 48px);
+  height: clamp(30px, 3.6vw, 48px);
+  object-fit: contain;
+}
+
+/* MainPanelStatusArea (Bilgisayar, Kontrolcü, Ağ) */
+.sl-status-col {
+  flex: 1;
+  min-width: 0;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(10px, 1.8vh, 20px);
+}
+
+.sl-status {
+  display: grid;
+  grid-template-columns: clamp(56px, 7.6vw, 100px) 1fr clamp(32px, 4.2vw, 56px);
+  align-items: center;
+  gap: clamp(12px, 2vw, 26px);
+  min-height: clamp(52px, 8.2vh, 76px);
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #ffffff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+.sl-status:hover { background: rgba(26, 178, 255, 0.2); }
+.sl-status:focus-visible,
+.sl-status.gp-focus {
+  outline: none !important;
+  box-shadow: none !important;
+  background: rgba(0, 153, 230, 0.45);
+}
+
+.sl-status-icon,
+.sl-status-icon-wrap {
+  position: relative;
+  width: clamp(54px, 7.4vw, 96px);
+  height: clamp(42px, 5.6vw, 72px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sl-status-main,
+img.sl-status-icon {
+  width: 84%;
+  height: 84%;
+  object-fit: contain;
+  display: block;
+}
+.sl-status-steam-badge {
   position: absolute;
-  left: 298px;
-  top: 10px;
-  width: 28px;
-  height: 28px;
+  right: 2px;
+  bottom: 0;
+  width: clamp(18px, 2.2vw, 28px);
+  height: clamp(18px, 2.2vw, 28px);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+
+.sl-status-text-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sl-status-label {
+  font-size: clamp(18px, 2.2vw, 30px);
+  font-weight: 500;
+  line-height: 1.2;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sl-status-sub {
+  font-size: clamp(12px, 1.4vw, 18px);
+  color: var(--sl-status-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-mark {
+  width: clamp(28px, 3.6vw, 48px);
+  height: clamp(28px, 3.6vw, 48px);
   border-radius: 50%;
-  background: var(--sl-bad);
+  background: #8d97a6;
+  position: relative;
+  display: grid;
+  place-items: center;
+  justify-self: center;
 }
 .sl-mark.ok { background: var(--sl-ok); }
-.sl-mark.ok::after,
-.sl-mark.bad::after {
+.sl-mark.bad.alert { background: var(--sl-bad); }
+.sl-mark.ok::after {
   content: "";
-  position: absolute;
-  left: 8px;
-  top: 9px;
-  width: 10px;
+  width: 11px;
   height: 6px;
   border-left: 3px solid #143018;
   border-bottom: 3px solid #143018;
-  transform: rotate(-45deg);
+  transform: rotate(-45deg) translateY(-1px);
 }
-.sl-mark.bad::after { display: none; }
-.sl-mark.bad {
-  background: #8d97a6;
-}
-.sl-mark.bad.alert { background: var(--sl-bad); }
-
-.sl-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background:
-    radial-gradient(900px 520px at 78% 88%, var(--sl-bg-2) 0%, transparent 62%),
-    radial-gradient(700px 480px at 8% 0%, #062044 0%, transparent 55%),
-    linear-gradient(128deg, var(--sl-bg-0) 0%, var(--sl-bg-1) 42%, var(--sl-bg-2) 100%);
-}
-.sl-overlay[hidden] { display: none; }
-body:has(.sl-overlay:not([hidden])) .app { visibility: hidden; }
-.sl-back { position: absolute; left: 34px; bottom: 28px; }
-.host-shelf {
-  position: absolute;
-  left: 34px;
-  top: 140px;
-  width: 760px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.host-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 64px;
-  padding: 0 18px;
-  border: 0;
-  background: rgba(10, 40, 90, 0.35);
-  color: #fff;
-  font-size: 22px;
-  font-weight: 700;
-  text-align: left;
-}
-.host-row.selected { box-shadow: inset 0 0 0 3px #fff; }
-.sl-help-copy {
-  position: absolute;
-  left: 34px;
-  top: 150px;
-  width: 760px;
-  font-size: 22px;
-  line-height: 1.4;
-  color: var(--sl-muted);
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-}
-
-.settings-view, .modal-dialog, .stream-view {
-  background:
-    radial-gradient(900px 520px at 78% 88%, var(--sl-bg-2) 0%, transparent 62%),
-    linear-gradient(128deg, var(--sl-bg-0), var(--sl-bg-2));
-}
-.settings-shell, .modal-surface {
+.sl-mark.sl-mark-has-icon {
   background: transparent;
-  box-shadow: none;
-  border: 0;
+  border-radius: 0;
 }
-.stream-hud {
-  background: transparent;
-}
-.stream-stats, .btn-hud-disconnect, .btn-hud-mute, .btn-hud-icon, .sl-hud-gear {
-  background: var(--sl-btn);
-  color: #fff;
-  border: 0;
-  border-radius: 999px;
-}
-.sl-hud-gear { width: 48px; height: 48px; font-size: 22px; }
-.stream-menu {
-  position: absolute;
-  left: 50%;
-  top: 18%;
-  transform: translateX(-50%);
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: min(420px, 80vw);
-}
-.stream-menu[hidden] { display: none; }
-.stream-menu button {
-  min-height: 64px;
-  border: 0;
-  background: var(--sl-play);
-  color: #fff;
-  font-size: 22px;
-  font-weight: 700;
-}
-.stream-menu p { margin: 0; color: #fff; font-size: 16px; }
-
-/* =====================================================================
-   Resmi Steam Link QSS / Çıkarılmış Varlık Teması (data-vendor-theme="1")
-   Ölçüler shell.qss (1280×720) tabanından 1024×498 sahnesine ölçeklenir.
-   ===================================================================== */
-html[data-vendor-theme="1"],
-html[data-vendor-theme="1"] body {
-  font-family: var(--sl-font, "Noto Sans", "Motiva Sans", "Roboto", sans-serif);
-}
-
-html[data-vendor-theme="1"] .bokeh {
+.sl-mark.sl-mark-has-icon::after {
   display: none;
 }
-
-html[data-vendor-theme="1"] .sl-bg,
-html[data-vendor-theme="1"] .settings-view,
-html[data-vendor-theme="1"] .sl-overlay,
-html[data-vendor-theme="1"] .stream-view {
-  background-image: var(--sl-vendor-bg);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-
-html[data-vendor-theme="1"] .sl-title {
-  left: 36px;
-  top: 32px;
-  font-size: 56px;
-  font-weight: 500;
-  letter-spacing: -0.4px;
-}
-
-html[data-vendor-theme="1"] .sl-title-sm {
-  left: 36px;
-  top: 34px;
-  font-size: 36px;
-  font-weight: 500;
-}
-
-html[data-vendor-theme="1"] .sl-sub {
-  left: 36px;
-  top: 100px;
-  font-size: 20px;
-  font-weight: 400;
-  color: var(--sl-muted, #bbc5cd);
-}
-
-html[data-vendor-theme="1"] .sl-top-actions {
-  top: 34px;
-  right: 36px;
-  gap: 10px;
-}
-
-html[data-vendor-theme="1"] .sl-round.sl-has-vendor-icon {
-  width: 68px;
-  height: 68px;
-  background: transparent;
-  border-radius: 50%;
-}
-
-html[data-vendor-theme="1"] .sl-overlay .sl-round.sl-has-vendor-icon,
-html[data-vendor-theme="1"] .sl-hud-gear.sl-has-vendor-icon {
-  width: 48px;
-  height: 48px;
-}
-
-html[data-vendor-theme="1"] .sl-round-icon {
+.sl-mark-img {
   width: 100%;
   height: 100%;
   display: block;
   object-fit: contain;
 }
 
-/* MainPanelPlayButton (shell.qss: 315×210, icon 120×120, #80078DDB / #0099E6 / #1AB2FF / #33AAFF) */
-html[data-vendor-theme="1"] .sl-start {
-  left: 36px;
-  top: 158px;
-  width: 224px;
-  height: 152px;
-  padding: 16px 14px 14px;
-  gap: 10px;
-  justify-content: center;
-  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+/* MainPanelAppButton (Alt Oyun Kısayolları) */
+.sl-home-games {
+  display: flex;
+  gap: clamp(10px, 1.4vw, 18px);
+  margin-top: clamp(10px, 1.8vh, 20px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.sl-home-games::-webkit-scrollbar { display: none; }
+.sl-home-games[hidden] { display: none; }
+
+.sl-home-game-btn {
+  min-width: clamp(180px, 21vw, 278px);
+  height: clamp(72px, 12.5vh, 130px);
+  padding: 12px 16px;
+  border: 0;
   border-radius: 0;
-  transition: background-color 0.12s ease;
+  background: var(--sl-btn);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: clamp(16px, 1.8vw, 24px);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
 }
-html[data-vendor-theme="1"] .sl-start:hover {
-  background: var(--sl-qss-btn-hover, #1AB2FF);
-}
-html[data-vendor-theme="1"] .sl-start:focus-visible,
-html[data-vendor-theme="1"] .sl-start.gp-focus {
-  background: var(--sl-qss-btn-selected, #0099E6);
+.sl-home-game-btn:hover { background: var(--sl-btn-hover); }
+.sl-home-game-btn:focus-visible,
+.sl-home-game-btn.gp-focus {
+  background: var(--sl-btn-selected);
   outline: none !important;
   box-shadow: none !important;
 }
-html[data-vendor-theme="1"] .sl-start:active {
-  background: var(--sl-qss-btn-pressed, #33AAFF);
-}
-html[data-vendor-theme="1"] .sl-play-badge-themed {
-  width: 84px;
-  height: 84px;
-  background: transparent;
-  border-radius: 0;
-}
-html[data-vendor-theme="1"] .sl-play-svg {
-  width: 84px;
-  height: 84px;
-  display: block;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .sl-start-label {
-  font-size: 22px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* MainPanelStatusArea */
-html[data-vendor-theme="1"] .sl-status {
-  left: 292px;
-  width: 420px;
-  height: 54px;
-}
-html[data-vendor-theme="1"] #btnHostRow { top: 154px; }
-html[data-vendor-theme="1"] #btnPadRow { top: 218px; }
-html[data-vendor-theme="1"] #btnNetRow { top: 282px; }
-
-html[data-vendor-theme="1"] .sl-status-icon,
-html[data-vendor-theme="1"] .sl-status-icon-wrap {
-  left: 6px;
-  top: 2px;
-  width: 68px;
-  height: 50px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: absolute;
-}
-html[data-vendor-theme="1"] .sl-status-main {
-  width: 56px;
-  height: 44px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] img.sl-status-icon {
-  object-fit: contain;
-  width: 56px;
-  height: 44px;
-  left: 12px;
-  top: 5px;
-}
-html[data-vendor-theme="1"] .sl-status-steam-badge {
-  position: absolute;
-  right: 2px;
-  bottom: 0;
-  width: 22px;
-  height: 22px;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
-}
-html[data-vendor-theme="1"] .sl-status-label {
-  left: 94px;
-  top: 14px;
-  font-size: 21px;
-  font-weight: 600;
-  color: #ffffff;
-}
-html[data-vendor-theme="1"] .sl-mark.sl-mark-has-icon {
-  left: 344px;
-  top: 9px;
-  width: 36px;
-  height: 36px;
-  background: transparent;
-  border-radius: 0;
-  display: grid;
-  place-items: center;
-}
-html[data-vendor-theme="1"] .sl-mark.sl-mark-has-icon::after {
-  display: none;
-}
-html[data-vendor-theme="1"] .sl-mark-img {
-  width: 34px;
-  height: 34px;
-  display: block;
-  object-fit: contain;
-}
-
-/* CPanelComputers (#hostSelect) */
-html[data-vendor-theme="1"] .host-shelf {
-  left: 36px;
-  top: 112px;
-  width: 952px;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 16px;
-}
-html[data-vendor-theme="1"] .host-row {
-  position: relative;
-  width: 248px;
-  min-height: 174px;
-  padding: 20px 14px 16px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
-  font-size: 20px;
-  font-weight: 500;
-  text-align: center;
-}
-html[data-vendor-theme="1"] .host-row:hover {
-  background: var(--sl-qss-btn-hover, #1AB2FF);
-}
-html[data-vendor-theme="1"] .host-row.selected {
-  background: var(--sl-qss-btn-selected, #0099E6);
-  box-shadow: none;
-}
-html[data-vendor-theme="1"] .host-row-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 172px;
-  height: 98px;
-}
-html[data-vendor-theme="1"] .host-row-pc-img {
-  width: 170px;
-  height: 96px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .host-row-steam-img {
-  position: absolute;
-  width: 36px;
-  height: 36px;
-  right: 8px;
-  bottom: 4px;
-}
-html[data-vendor-theme="1"] .host-row-radio {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 28px;
-  height: 28px;
-}
-html[data-vendor-theme="1"] .host-row-radio-img {
-  width: 28px;
-  height: 28px;
-  display: block;
-}
-
-/* Yardım Ekranı (#helpView) */
-html[data-vendor-theme="1"] .sl-help-copy {
-  left: 36px;
-  top: 124px;
-  width: 620px;
-  font-size: 21px;
-  color: var(--sl-muted, #bbc5cd);
-}
-html[data-vendor-theme="1"] .sl-help-visual {
-  position: absolute;
-  right: 54px;
-  top: 118px;
-  padding: 14px;
-  background: rgba(7, 141, 219, 0.25);
-  border: 2px solid var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
-}
-html[data-vendor-theme="1"] .sl-help-qr {
-  width: 188px;
-  height: 188px;
-  display: block;
-  object-fit: contain;
-}
-
-/* Eşleştirme Penceresi (CDialogContent #pinModal) */
-html[data-vendor-theme="1"] dialog.modal-dialog.sl-dialog-themed {
-  width: min(460px, 92vw);
-  max-height: 94dvh;
-  background: var(--sl-dialog-bg, #1E2834);
-  border: 0;
-  border-top: 4px solid #1A9FFF;
-  border-radius: 6px;
-  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.82);
-}
-html[data-vendor-theme="1"] .sl-dialog-themed .modal-surface {
-  padding: 14px 22px 16px;
-  max-height: 94dvh;
-}
-html[data-vendor-theme="1"] .sl-dialog-themed .modal-header {
-  margin-bottom: 6px;
-}
-html[data-vendor-theme="1"] .sl-dialog-themed .modal-surface p {
-  margin-bottom: 8px;
-  font-size: 13px;
-}
-html[data-vendor-theme="1"] .pin-visual-bridge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin: 0 0 8px;
-}
-html[data-vendor-theme="1"] .pin-bridge-dev {
-  width: 44px;
-  height: 38px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .pin-bridge-anim {
-  width: 64px;
-  height: 14px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .pin-bridge-pc {
-  width: 62px;
-  height: 38px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .sl-dialog-themed .pin-form {
-  gap: 8px;
-}
-html[data-vendor-theme="1"] .sl-dialog-themed .pin-input {
-  background: #dadbdb;
-  color: #000000;
-  border: 2px solid #ffffff;
-  border-radius: 2px;
-  font-size: 28px;
-  padding: 4px 12px;
-}
-html[data-vendor-theme="1"] .pin-keypad {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  max-width: 264px;
-  width: 100%;
-  margin: 0 auto;
-}
-html[data-vendor-theme="1"] .pin-key-btn {
-  height: 40px;
-  border: 0;
-  border-radius: 0;
-  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-html[data-vendor-theme="1"] .pin-key-btn:hover {
-  background: var(--sl-qss-btn-hover, #1AB2FF);
-}
-html[data-vendor-theme="1"] .pin-key-btn:active {
-  background: var(--sl-qss-btn-pressed, #33AAFF);
-}
-html[data-vendor-theme="1"] .pin-key-img {
-  width: 26px;
-  height: 26px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .pin-error {
-  min-height: 14px;
-  font-size: 12px;
-}
-html[data-vendor-theme="1"] .pin-close-icon {
-  width: 18px;
-  height: 18px;
-  margin-right: 6px;
-  vertical-align: -3px;
-}
-html[data-vendor-theme="1"] .sl-dialog-themed .btn-pin-submit,
-html[data-vendor-theme="1"] .sl-dialog-themed .btn-secondary {
-  border-radius: 0;
-  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
-  border: 0;
-}
-html[data-vendor-theme="1"] .sl-dialog-themed .btn-pin-submit:hover,
-html[data-vendor-theme="1"] .sl-dialog-themed .btn-secondary:hover {
-  background: var(--sl-qss-btn-hover, #1AB2FF);
-}
-
-/* Ayarlar (#settingsView) QSS renkleri ve gerçek SVG ikonları */
-html[data-vendor-theme="1"] .settings-sidebar {
-  background: rgba(7, 25, 52, 0.56);
-  border-right: 2px solid var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
-}
-html[data-vendor-theme="1"] .settings-sidebar-head,
-html[data-vendor-theme="1"] .settings-sidebar-foot {
-  border-color: var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
-}
-html[data-vendor-theme="1"] .sl-brand-img {
-  width: 32px;
-  height: 32px;
-  display: block;
-}
-html[data-vendor-theme="1"] .settings-tab-btn {
-  border-radius: 0;
-  background: rgba(7, 141, 219, 0.22);
-  color: #ffffff;
-}
-html[data-vendor-theme="1"] .settings-tab-btn:hover {
-  background: var(--sl-qss-btn-hover, #1AB2FF);
-}
-html[data-vendor-theme="1"] .settings-tab-btn[aria-selected="true"] {
-  background: var(--sl-qss-btn-selected, #0099E6);
-}
-html[data-vendor-theme="1"] .settings-tab-btn[aria-selected="true"]::before {
-  display: none;
-}
-html[data-vendor-theme="1"] .settings-tab-icon {
-  width: 26px;
-  height: 26px;
+.sl-home-game-btn:active { background: var(--sl-btn-pressed); }
+.sl-home-game-icon {
+  width: clamp(28px, 3vw, 40px);
+  height: clamp(28px, 3vw, 40px);
   object-fit: contain;
   flex-shrink: 0;
 }
-html[data-vendor-theme="1"] .settings-back-btn {
-  border-radius: 0;
-  border: 0;
-  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+
+/* Durum Bildirim Şeridi (Yalnızca kullanıcıya anlamlı bildirim varsa görünür) */
+.sl-home-notice {
+  margin: clamp(6px, 1vh, 12px) 0 0;
+  min-height: 22px;
+  font-size: clamp(13px, 1.5vw, 18px);
+  color: var(--sl-muted);
+  text-align: left;
+  flex-shrink: 0;
 }
-html[data-vendor-theme="1"] .settings-back-btn:hover {
-  background: var(--sl-qss-btn-hover, #1AB2FF);
-}
-html[data-vendor-theme="1"] .settings-back-icon {
-  width: 24px;
-  height: 24px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .settings-card {
-  border-radius: 0;
-  background: rgba(8, 28, 56, 0.62);
-  border: 1px solid var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
-}
-html[data-vendor-theme="1"] .sl-pc-icon-themed {
-  position: relative;
-  width: 96px;
-  height: 58px;
-  display: grid;
-  place-items: center;
-}
-html[data-vendor-theme="1"] .settings-pc-img {
-  width: 92px;
-  height: 54px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .settings-pc-steam-img {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 24px;
-  height: 24px;
-}
-html[data-vendor-theme="1"] .settings-host-item {
-  border-radius: 0;
-  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
-  border: 0;
-}
-html[data-vendor-theme="1"] .settings-host-item.selected {
-  background: var(--sl-qss-btn-selected, #0099E6);
-}
-html[data-vendor-theme="1"] .settings-host-item-icon {
-  width: 24px;
-  height: 20px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .settings-host-mark-img {
-  width: 14px;
-  height: 14px;
-  margin-right: 5px;
-  vertical-align: -2px;
-}
-html[data-vendor-theme="1"] .stream-preset-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-html[data-vendor-theme="1"] .preset-card-btn {
-  position: relative;
-  min-height: 124px;
-  padding: 14px 10px 12px;
-  border: 0;
-  border-radius: 0;
-  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  cursor: pointer;
-}
-html[data-vendor-theme="1"] .preset-card-btn:hover {
-  background: var(--sl-qss-btn-hover, #1AB2FF);
-}
-html[data-vendor-theme="1"] .preset-card-btn.active {
-  background: var(--sl-qss-btn-selected, #0099E6);
-}
-html[data-vendor-theme="1"] .preset-card-img {
-  width: 112px;
-  height: 68px;
-  object-fit: contain;
-}
-html[data-vendor-theme="1"] .preset-card-active {
+.sl-home-notice:empty {
   display: none;
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 22px;
-  height: 22px;
-}
-html[data-vendor-theme="1"] .preset-card-btn.active .preset-card-active {
-  display: block;
 }
 
-html[data-vendor-theme="1"] .sl-start:focus-visible,
-html[data-vendor-theme="1"] .sl-round:focus-visible,
-html[data-vendor-theme="1"] .host-row:focus-visible,
-html[data-vendor-theme="1"] .settings-tab-btn:focus-visible,
-html[data-vendor-theme="1"] .preset-card-btn:focus-visible {
-  outline: none !important;
-  box-shadow: none;
+/* Tesla Bölünmüş Ekran (773x601) ve Dar Ekranlar */
+@media (max-width: 720px) {
+  .sl-home-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  .sl-start {
+    width: 100%;
+    min-height: 128px;
+  }
+  .sl-status-col {
+    max-width: none;
+  }
 }
-html[data-vendor-theme="1"] .sl-start:focus-visible {
-  background: var(--sl-qss-btn-selected, #0099E6);
-}
-html[data-vendor-theme="1"] .sl-mark.sl-mark-has-icon {
-  left: 344px;
-  top: 9px;
-  width: 36px;
-  height: 36px;
+
+/* Stream menü & HUD entegrasyon stilleri */
+.stream-hud {
   background: transparent;
-  border-radius: 50%;
+}
+.stream-stats, .btn-hud-disconnect, .btn-hud-mute, .btn-hud-icon, .sl-hud-gear {
+  background: var(--sl-btn);
+  color: #ffffff;
+  border: 0;
+  border-radius: 999px;
+}
+.sl-hud-gear {
+  width: 48px;
+  height: 48px;
+  font-size: 22px;
   display: grid;
   place-items: center;
+  cursor: pointer;
 }
-html[data-vendor-theme="1"] #rowNetMark.bad.sl-mark-has-icon {
-  background: var(--sl-bad, #E02728);
+.sl-hud-gear.sl-has-vendor-icon {
+  background: transparent;
 }
-html[data-vendor-theme="1"] .settings-user-key {
-  background: rgba(10, 24, 44, 0.78);
-  border-color: var(--sl-qss-sep, rgba(80, 160, 179, 0.5));
+.stream-menu {
+  position: absolute;
+  left: 50%;
+  top: 16%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(440px, 86vw);
+  padding: 20px;
+  background: rgba(16, 26, 39, 0.92);
+  border: 2px solid rgba(80, 160, 179, 0.5);
 }
-html[data-vendor-theme="1"] .settings-user-key .user-key-input {
-  color: #ffffff;
-}
-html[data-vendor-theme="1"] .stream-hud {
+.stream-menu[hidden] { display: none; }
+.stream-menu button {
+  min-height: 54px;
+  padding: 10px 18px;
   border: 0;
-  background: rgba(7, 25, 52, 0.72);
-  padding: 6px 10px;
-}
-html[data-vendor-theme="1"] .btn-hud-icon.sl-has-vendor-icon,
-html[data-vendor-theme="1"] .btn-hud-mute.sl-has-vendor-icon,
-html[data-vendor-theme="1"] .sl-hud-gear.sl-has-vendor-icon {
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  min-height: 36px;
-  border-radius: 50%;
-  display: inline-grid;
-  place-items: center;
-  padding: 0;
-}
-html[data-vendor-theme="1"] .sl-hud-gear.sl-has-vendor-icon .sl-round-icon {
-  width: 34px;
-  height: 34px;
-}
-html[data-vendor-theme="1"] .hud-icon-img {
-  width: 19px;
-  height: 19px;
-  object-fit: contain;
-  display: block;
-}
-html[data-vendor-theme="1"] .hud-btn-icon {
-  width: 16px;
-  height: 16px;
-  margin-right: 6px;
-  vertical-align: -3px;
-}
-html[data-vendor-theme="1"] .stream-menu button {
+  border-radius: 0;
+  background: var(--sl-btn);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 19px;
+  font-weight: 500;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: var(--sl-qss-btn, rgba(7, 141, 219, 0.5));
+  cursor: pointer;
 }
-html[data-vendor-theme="1"] .stream-menu button:hover {
-  background: var(--sl-qss-btn-hover, #1AB2FF);
+.stream-menu button:hover { background: var(--sl-btn-hover); }
+.stream-menu button:focus-visible { background: var(--sl-btn-selected); outline: none !important; box-shadow: none !important; }
+.stream-menu p {
+  margin: 4px 0 0;
+  color: var(--sl-muted);
+  font-size: 14px;
+  text-align: center;
 }
-html[data-vendor-theme="1"] .stream-menu-icon {
-  width: 28px;
-  height: 28px;
+.stream-menu-icon {
+  width: 24px;
+  height: 24px;
   object-fit: contain;
 }
-html[data-vendor-theme="1"] .hintbar .badge.badge-glyph {
-  background: transparent;
-  padding: 0;
-  min-width: 24px;
-  height: 24px;
-  border-radius: 0;
-}
-html[data-vendor-theme="1"] .badge-glyph-img {
+.hud-icon-img {
   width: 24px;
   height: 24px;
   display: block;
   object-fit: contain;
 }
-html[data-vendor-theme="1"] .touch-controller .tc-face.tc-face-glyph,
-html[data-vendor-theme="1"] .touch-controller .tc-guide.tc-face-glyph {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
+.hud-btn-icon {
+  width: 18px;
+  height: 18px;
+  vertical-align: -3px;
+  margin-right: 6px;
+  object-fit: contain;
+}
+.btn-hud-icon.sl-has-vendor-icon,
+.btn-hud-mute.sl-has-vendor-icon {
   display: grid;
   place-items: center;
   padding: 0;
-}
-html[data-vendor-theme="1"] .tc-glyph-img {
-  width: 42px;
-  height: 42px;
-  display: block;
-  object-fit: contain;
+  width: 44px;
+  height: 44px;
 }

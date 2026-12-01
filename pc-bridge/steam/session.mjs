@@ -97,7 +97,15 @@ import {
   symmetricEncrypt,
 } from './crypto.mjs';
 import { STEAM_DISCOVERY_PORT, generateClientId } from './discovery.mjs';
-import { packConsoleHidReport, profileForKind } from '../input/hid-reports.mjs';
+import {
+  buildDualSenseFeatureReport,
+  isDualSenseKind,
+  packConsoleHidReport,
+  parseDualSenseOutputReport,
+  profileForKind,
+} from '../input/hid-reports.mjs';
+
+export { parseDualSenseOutputReport };
 
 export const IHS_PACKET_HEADER_SIZE = 13;
 
@@ -447,12 +455,10 @@ export function packGamepadHidReport(input) {
       if (pressed(w3cIdx)) mask |= 1 << sdlBit;
     }
     if (b[6] !== undefined) {
-      const btnLt = trigToI16(btnVal(6));
-      lt = Array.isArray(input?.axes) && input.axes.length > 4 ? Math.max(lt, btnLt) : btnLt;
+      lt = trigToI16(btnVal(6));
     }
     if (b[7] !== undefined) {
-      const btnRt = trigToI16(btnVal(7));
-      rt = Array.isArray(input?.axes) && input.axes.length > 5 ? Math.max(rt, btnRt) : btnRt;
+      rt = trigToI16(btnVal(7));
     }
   } else if (typeof input?.buttonsMask === 'number') {
     mask = input.buttonsMask >>> 0;
@@ -483,6 +489,11 @@ export function parseHidRumbleReport(data) {
   if (!data || data.length === 0) return null;
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
   const clamp01 = (v) => Math.max(0, Math.min(1, Math.round(v * 10000) / 10000));
+
+  if (buf[0] === 0x02 || buf[0] === 0x31) {
+    const ds = parseDualSenseOutputReport(buf);
+    if (ds) return ds.rumble ?? null;
+  }
 
   // Xbox 360 wired output report:
   // 8-byte XUSB: [0x00, 0x08, 0x00, leftStrong(0..255), rightWeak(0..255), 0x00, 0x00, 0x00]
@@ -1009,6 +1020,10 @@ export class SteamSession extends EventEmitter {
     entry.kind = profile.kind;
     entry.profile = profile;
     entry.reportLen = profile.reportLength;
+    if (changed) {
+      const sony = isDualSenseKind(profile.kind) || profile.kind === 'ds4';
+      entry.lastBuf = sony ? packConsoleHidReport(profile.kind, {}, entry.seq ?? 0) : packGamepadHidReport({});
+    }
     if (s === 0) {
       this._controllerKind = profile.kind;
       this._controllerProfile = profile;
@@ -1025,6 +1040,7 @@ export class SteamSession extends EventEmitter {
     let entry = this._hidDevices.get(s);
     if (!entry) {
       const baseProfile = s === 0 ? this._controllerProfile : profileForKind('xbox-360');
+      const sony = isDualSenseKind(baseProfile.kind) || baseProfile.kind === 'ds4';
       entry = {
         slot: s,
         deviceId: s + 1,
@@ -1033,7 +1049,8 @@ export class SteamSession extends EventEmitter {
         kind: baseProfile.kind,
         profile: baseProfile,
         reportLen: baseProfile.reportLength || 56,
-        lastBuf: packGamepadHidReport({}),
+        seq: 0,
+        lastBuf: sony ? packConsoleHidReport(baseProfile.kind, {}, 0) : packGamepadHidReport({}),
       };
       this._hidDevices.set(s, entry);
     }
@@ -1241,10 +1258,13 @@ export class SteamSession extends EventEmitter {
     if (this.state !== 'connected') return false;
     const slot = Math.max(0, Math.min(3, Number(gamepadState?.slot ?? gamepadState?.controllerId ?? 0) || 0));
     const entry = this._getOrCreateHidSlot(slot);
-    const kind = gamepadState?.kind;
+    const kind = gamepadState?.controllerKind || gamepadState?.kind;
     if (kind) this.setControllerProfile(kind, slot);
-    const sony = entry.kind === 'dualsense' || entry.kind === 'ds4';
-    const reportBuf = sony ? packConsoleHidReport(entry.kind, gamepadState) : packGamepadHidReport(gamepadState);
+    const isDs = isDualSenseKind(entry.kind);
+    const sony = isDs || entry.kind === 'ds4';
+    const seq = entry.seq & 0xff;
+    if (sony) entry.seq = (entry.seq + 1) & 0xff;
+    const reportBuf = sony ? packConsoleHidReport(entry.kind, gamepadState, seq) : packGamepadHidReport(gamepadState);
     entry.lastBuf = reportBuf;
     if (slot === 0) this._lastGamepadBuf = reportBuf;
     const reportLen = sony ? reportBuf.length : Math.min(entry.reportLen, reportBuf.length);
@@ -2349,7 +2369,17 @@ export class SteamSession extends EventEmitter {
     } else if (cmd.device_get_feature_report) {
       const req = cmd.device_get_feature_report;
       const entry = this._findSlotByDeviceCommand(req.device);
-      const reportNum = req.report_number?.[0] ?? 0;
+      const reportNum = typeof req.report_number === 'number'
+        ? req.report_number
+        : (req.report_number?.[0] ?? 0);
+      if (isDualSenseKind(entry.kind)) {
+        const dsFeature = buildDualSenseFeatureReport(reportNum, entry.slot);
+        if (dsFeature) {
+          const reqLen = req.length ? Math.min(dsFeature.length, Math.max(1, req.length)) : dsFeature.length;
+          sendResponse(0, dsFeature.subarray(0, reqLen));
+          return;
+        }
+      }
       const len = Math.min(21, Math.max(1, req.length ?? 21));
       const payload = Buffer.alloc(21);
       payload[0] = reportNum;
@@ -2389,19 +2419,35 @@ export class SteamSession extends EventEmitter {
       });
       sendResponse(0);
     } else if (cmd.device_write) {
-      const rumble = parseHidRumbleReport(cmd.device_write.data);
-      if (rumble) {
-        this.emit('rumble', rumble);
-      }
+      this._handleHidOutputPayload(cmd.device_write.data);
       sendResponse(0);
     } else if (cmd.device_send_feature_report) {
-      const rumble = parseHidRumbleReport(cmd.device_send_feature_report.data);
-      if (rumble) {
-        this.emit('rumble', rumble);
-      }
+      this._handleHidOutputPayload(cmd.device_send_feature_report.data);
       sendResponse(0);
     } else if (cmd.device_read) {
       sendResponse(0);
+    }
+  }
+
+  _handleHidOutputPayload(data) {
+    const dsFeedback = parseDualSenseOutputReport(data);
+    if (dsFeedback) {
+      const ev = { type: 'dualsense-feedback' };
+      if (dsFeedback.rumble) ev.rumble = dsFeedback.rumble;
+      if (dsFeedback.lightbar) ev.lightbar = dsFeedback.lightbar;
+      if (dsFeedback.playerLeds !== undefined) ev.playerLeds = dsFeedback.playerLeds;
+      if (dsFeedback.muteLed !== undefined) ev.muteLed = dsFeedback.muteLed;
+      if (dsFeedback.leftTrigger) ev.leftTrigger = dsFeedback.leftTrigger;
+      if (dsFeedback.rightTrigger) ev.rightTrigger = dsFeedback.rightTrigger;
+      this.emit('dualsense-feedback', ev);
+      if (dsFeedback.rumble) {
+        this.emit('rumble', dsFeedback.rumble);
+      }
+      return;
+    }
+    const rumble = parseHidRumbleReport(data);
+    if (rumble) {
+      this.emit('rumble', rumble);
     }
   }
 

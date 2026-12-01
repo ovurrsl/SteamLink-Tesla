@@ -1,4 +1,4 @@
-const CACHE = 'steamlink-shell-v9';
+const CACHE = 'steamlink-shell-v10';
 const SHELL = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const SHELL = [
   './home.css',
   './steamlink-qss.css',
   './gamepad-map.js',
+  './dualsense-hid.js',
   './stream-prefs.js',
   './manifest.webmanifest',
 ];

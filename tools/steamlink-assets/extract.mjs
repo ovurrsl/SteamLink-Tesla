@@ -15,6 +15,7 @@ import {
   extractTree,
   ensureNotoFonts,
   ensureVendorAssets,
+  extractFromPackageFile,
   unpackArchiveToDir,
   copyDirRecursive,
 } from '../../server/steamlink-vendor.mjs';
@@ -31,6 +32,7 @@ export {
   extractTree,
   ensureNotoFonts,
   ensureVendorAssets,
+  extractFromPackageFile,
 };
 
 function parseArgs(argv) {
@@ -54,17 +56,15 @@ async function main() {
 
   let manifest;
   if (opts.file) {
-    const tmp = fs.mkdtempSync(path.join(path.dirname(out), '.steamlink-extract-'));
-    try {
-      const unpacked = path.join(tmp, 'unpacked');
-      unpackArchiveToDir(path.resolve(opts.file), unpacked);
-      fs.mkdirSync(out, { recursive: true });
-      const fonts = await ensureNotoFonts(out, { allowDownload: true });
-      manifest = extractTree(unpacked, out, fonts);
-      if (copyTo) copyDirRecursive(out, copyTo);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+    const resolvedFile = path.resolve(opts.file);
+    fs.mkdirSync(out, { recursive: true });
+    const fonts = await ensureNotoFonts(out, { allowDownload: true });
+    if (fs.statSync(resolvedFile).isDirectory()) {
+      manifest = extractTree(resolvedFile, out, fonts);
+    } else {
+      manifest = extractFromPackageFile(resolvedFile, out, fonts);
     }
+    if (copyTo) copyDirRecursive(out, copyTo);
   } else {
     manifest = await ensureVendorAssets({
       outDir: out,
@@ -77,7 +77,8 @@ async function main() {
 
   console.log(`Çıkarıldı: ${out}${copyTo ? ` (+ ${copyTo})` : ''}`);
   console.log(
-    `PNG ${manifest.counts.png}, SVG ${manifest.counts.svg}, QRC ${manifest.counts.qrc}, yazı tipi ${manifest.counts.fonts}, ad ${manifest.counts.names}`
+    `PNG ${manifest.counts.png}, SVG ${manifest.counts.svg}, QRC ${manifest.counts.qrc}, yazı tipi ${manifest.counts.fonts}, ad ${manifest.counts.names}` +
+    (manifest.counts.zstdSkipped ? `, zstd atlanan ${manifest.counts.zstdSkipped}` : '')
   );
 }
 
