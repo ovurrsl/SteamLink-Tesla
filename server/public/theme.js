@@ -53,6 +53,13 @@ function wireStatefulButton(btn, rolesMap, prefix, root) {
   const selected = assetUrl(rolesMap[`${prefix}Selected`] || rolesMap[prefix]);
   const pressed = assetUrl(rolesMap[`${prefix}Pressed`] || rolesMap[prefix]);
 
+  for (const pre of [hover, selected, pressed]) {
+    if (pre && pre !== normal) {
+      const preloadImg = new Image();
+      preloadImg.src = pre;
+    }
+  }
+
   btn.classList.add('sl-has-vendor-icon');
   const img = setIconSlot(btn, normal, 'sl-round-icon');
   if (!img || btn.dataset.slStateful === '1') return;

@@ -165,8 +165,8 @@ function initUserKey() {
     .then((d) => {
       if (d?.ok && d.user?.username) {
         try { localStorage.setItem('steamlink.accountUser', d.user.username); } catch {}
-        void refreshHosts();
       }
+      void refreshHosts();
     })
     .catch(() => {});
 }
@@ -366,7 +366,7 @@ async function apiFetch(url, options = {}) {
   const headers = { ...(options.headers || {}) };
   const token = accountToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
+  return fetch(url, { credentials: 'same-origin', ...options, headers });
 }
 
 function setHomeRow(nameId, markId, label, ok, subLabel = null, padKindOverride = null) {
@@ -391,15 +391,6 @@ function setHomeRow(nameId, markId, label, ok, subLabel = null, padKindOverride 
 async function refreshHosts() {
   if (new URLSearchParams(location.search).get('ekran')) return;
   const token = accountToken();
-  if (!userKey && !token) {
-    hosts = [];
-    selectedHostId = null;
-    setHomeRow('rowHostName', 'rowHostMark', 'Bilgisayar Yok', false, 'Ayarlar > Bilgisayar üzerinden kodunuzu girin');
-    setHomeRow('rowNetName', 'rowNetMark', 'Ağ Testi Hazır', true, 'Bağlantı kalitesini test edin');
-    setStatus('Başlamak için bir bilgisayar seçin veya Kullanıcı Kodunuzu girin.');
-    officialScreens?.refresh?.();
-    return;
-  }
 
   setStatus('');
   try {
@@ -411,7 +402,7 @@ async function refreshHosts() {
     hosts = data.hosts || [];
     renderHosts();
     if (!hosts.length) {
-      setStatus('Çevrimiçi bilgisayar bulunamadı. Bilgisayarınızda Steam ve köprü uygulamasının açık olduğundan emin olun.');
+      setStatus('Başlamak için Diğer Bilgisayar üzerinden 4 haneli Steam PIN ile eşleştirin.');
     }
   } catch {
     setStatus('Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.');
@@ -421,7 +412,7 @@ async function refreshHosts() {
 function renderHosts() {
   if (!hosts.length) {
     selectedHostId = null;
-    setHomeRow('rowHostName', 'rowHostMark', 'Bilgisayar Yok', false, 'Bilgisayar eklemek için dokunun');
+    setHomeRow('rowHostName', 'rowHostMark', 'Bilgisayar Yok', false, 'Bilgisayar eşleştirmek için dokunun');
     setHomeRow('rowNetName', 'rowNetMark', 'Ağ Testi Hazır', true, 'Bağlantı kalitesini test edin');
     const gamesRow = document.getElementById('slHomeGames');
     if (gamesRow) { gamesRow.innerHTML = ''; gamesRow.hidden = true; }
@@ -889,22 +880,11 @@ async function startStatsLoop() {
 
 // --- WebRTC Oturumu ve CPanelConnect Akışı ---
 function beginStreamFlow() {
-  if (!userKey && !accountToken()) {
-    officialScreens?.showDialog({
-      title: 'Bilgisayar Seçilmedi',
-      text: 'Yayına başlamak için önce bir bilgisayar seçin veya Kullanıcı Kodunuzu girin.',
-      okText: 'Bilgisayarları Aç',
-      cancelText: 'İptal',
-      showCancel: true,
-      onOk: () => officialScreens?.navigate('computers'),
-    });
-    return;
-  }
   if (!selectedHostId) {
     officialScreens?.showDialog({
-      title: 'Bilgisayar Bulunamadı',
-      text: "Lütfen bilgisayarınızın açık olduğundan ve Steam'in çalıştığından emin olun.",
-      okText: 'Bilgisayarları Tara',
+      title: 'Bilgisayar Seçilmedi',
+      text: 'Yayına başlamak için önce Diğer Bilgisayar üzerinden bir bilgisayar eşleştirin.',
+      okText: 'Bilgisayarları Aç',
       cancelText: 'İptal',
       showCancel: true,
       onOk: () => officialScreens?.navigate('computers'),
@@ -916,7 +896,7 @@ function beginStreamFlow() {
 }
 
 async function startWebRtcSession(mode = 'stream') {
-  if ((!userKey && !accountToken()) || !selectedHostId) return;
+  if (!selectedHostId) return;
   cleanupConnection({ keepScreen: mode === 'stream' });
   streamHandoff = false;
   touchManualOverride = null;
@@ -1927,7 +1907,7 @@ btnSettings.addEventListener('click', () => officialScreens?.navigate('settings'
 btnHelp?.addEventListener('click', () => officialScreens?.navigate('support'));
 document.getElementById('btnHostRow')?.addEventListener('click', () => officialScreens?.navigate('computers'));
 document.getElementById('btnPadRow')?.addEventListener('click', () => officialScreens?.navigate('controllers'));
-document.getElementById('btnNetRow')?.addEventListener('click', () => officialScreens?.navigate(selectedHostId ? 'network-test' : 'streaming-presets'));
+document.getElementById('btnNetRow')?.addEventListener('click', () => officialScreens?.navigate('network-test'));
 
 // Yayın içi CControllerOverlay butonları
 document.getElementById('btnStreamMenu')?.addEventListener('click', () => {

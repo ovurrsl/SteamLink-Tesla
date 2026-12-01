@@ -55,10 +55,21 @@ html[data-vendor-theme="1"] .bokeh {
   display: none;
 }
 
+@keyframes slBootFallback {
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
 html.sl-booting .app,
 html.sl-booting .bokeh {
   opacity: 0;
   visibility: hidden;
+}
+
+html.sl-booting .app {
+  animation: slBootFallback 1ms linear 650ms forwards;
 }
 
 html:not(.sl-booting) .app {

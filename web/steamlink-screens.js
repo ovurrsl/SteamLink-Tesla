@@ -240,12 +240,12 @@ export function initOfficialScreens(bridgeApi) {
   let stack = ['home'];
   let activeTopicDescKey = 'general';
   let pairControllerChoice = null; // 'steam' | 'other'
-  let entryTab = 'pin'; // 'pin' | 'host'
   let testTab = 'live'; // 'live' | 'wizard'
   let wizardStepIdx = 0;
   let wizardPrevMask = 0;
   let testInterval = null;
   let logoTimer = null;
+  let pairPollInterval = null;
   let dialogCleanup = null;
 
   // --- CPanelDialog Birleşik Pencere Sistemi ---
@@ -494,6 +494,7 @@ export function initOfficialScreens(bridgeApi) {
   function clearTimers() {
     if (testInterval) { clearInterval(testInterval); testInterval = null; }
     if (logoTimer) { clearTimeout(logoTimer); logoTimer = null; }
+    if (pairPollInterval) { clearInterval(pairPollInterval); pairPollInterval = null; }
   }
 
   function navigate(name, { replace = false, manualPreview = false } = {}) {
@@ -702,7 +703,7 @@ export function initOfficialScreens(bridgeApi) {
       setHeader('', { showHeader: false });
       bodyEl.innerHTML = `
         <div class="qss-center-col">
-          <h1 class="qss-welcome-title">STEAM LİNK'E HOŞ GELDİNİZ</h1>
+          <h1 class="qss-welcome-title">STEAM LINK'E HOŞ GELDİNİZ</h1>
           <p class="qss-welcome-text">Bilgisayarınızdaki oyunları Steam aracılığıyla yayınlayın.</p>
           <button type="button" class="qss-btn qss-btn-lg" id="qssBtnGetStarted" autofocus>BAŞLAYIN</button>
         </div>`;
@@ -785,32 +786,6 @@ export function initOfficialScreens(bridgeApi) {
           renderCurrent();
         });
       });
-      bodyEl.querySelector('#qssBtnBindKey')?.addEventListener('click', () => {
-        const val = bodyEl.querySelector('#qssUserKeyInput')?.value?.trim() || '';
-        const ok = bridgeApi?.setUserKey?.(val);
-        if (ok === false) {
-          showDialog({ title: 'Geçersiz Kod', text: 'Lütfen 3 ile 48 karakter arasında geçerli bir Kullanıcı Kodu girin.' });
-          return;
-        }
-        setTimeout(renderCurrent, 250);
-      });
-      bodyEl.querySelector('#qssBtnClaim')?.addEventListener('click', async () => {
-        const val = bodyEl.querySelector('#qssClaimInput')?.value?.trim() || '';
-        await bridgeApi?.claimCode?.(val);
-        renderCurrent();
-      });
-      bodyEl.querySelector('#qssAccLogin')?.addEventListener('click', async () => {
-        const u = bodyEl.querySelector('#qssAccName')?.value || '';
-        const p = bodyEl.querySelector('#qssAccPass')?.value || '';
-        await bridgeApi?.submitAccount?.('/api/account/login', u, p);
-        renderCurrent();
-      });
-      bodyEl.querySelector('#qssAccReg')?.addEventListener('click', async () => {
-        const u = bodyEl.querySelector('#qssAccName')?.value || '';
-        const p = bodyEl.querySelector('#qssAccPass')?.value || '';
-        await bridgeApi?.submitAccount?.('/api/account/register', u, p);
-        renderCurrent();
-      });
       bodyEl.querySelector('#qssAccSteam')?.addEventListener('click', () => {
         window.location.href = '/api/auth/steam/start';
       });
@@ -827,7 +802,7 @@ export function initOfficialScreens(bridgeApi) {
       return;
     }
 
-    // 6) CPanelConnect Eşleştiriliyor
+    // 6) CPanelConnect Eşleştiriliyor (Orijinal Steam Link 4 Haneli PIN Akışı)
     if (scr === 'pairing') {
       setHeader('Eşleştiriliyor', { showBack: true, showHelp: false });
       const pinCode = bridgeApi?.getGeneratedPin?.() || '----';
@@ -843,39 +818,40 @@ export function initOfficialScreens(bridgeApi) {
           <div class="qss-pair-steps">
             1. Bilgisayarınızda Steam &gt; Ayarlar &gt; Remote Play'e gidin<br/>
             2. Steam Link'i Eşleştir'e tıklayın<br/>
-            3. Devam etmek için çıkan PIN'i girin
+            3. Devam etmek için yukarıdaki PIN'i girin
           </div>
           <div class="qss-bottom-row qss-bottom-row--center">
-            <button type="button" class="qss-btn primary" id="qssPairCloudStart">Bulut Steam PIN Al</button>
-            ${hasHost ? '<button type="button" class="qss-btn" id="qssPairStartReal">PC ile PIN Eşleştir</button>' : ''}
-            <button type="button" class="qss-btn" id="qssPairManual">PIN / Kod Gir</button>
+            <button type="button" class="qss-btn primary" id="qssPairCloudStart">Yeni PIN Al</button>
             <button type="button" class="qss-btn" id="qssPairCancel">İptal</button>
           </div>
         </div>`;
-      bodyEl.querySelector('#qssPairCloudStart')?.addEventListener('click', async () => {
+
+      const requestCloudPin = async () => {
+        clearTimers();
         const pinEl = bodyEl.querySelector('#qssPairPinVal');
         const descEl = bodyEl.querySelector('.qss-desc');
         if (descEl) descEl.textContent = 'Steam bulut PIN alınıyor...';
         try {
           const r = await fetch('/api/cloud/pair/start', { method: 'POST', credentials: 'same-origin' });
           const d = await r.json();
+          if (currentScreen() !== 'pairing') return;
           if (!r.ok || !d.ok) {
-            if (descEl) descEl.textContent = d.error || 'Önce Steam ile giriş yapın.';
+            if (descEl) descEl.textContent = d.error || 'PIN üretilemedi. Tekrar deneyin.';
             return;
           }
           if (pinEl) pinEl.textContent = d.pin;
-          if (descEl) descEl.textContent = 'PC Steam > Remote Play > Steam Link Eşleştir ekranına bu PIN’i girin:';
-          const poll = setInterval(async () => {
-            if (current !== 'pairing') { clearInterval(poll); return; }
+          if (descEl) descEl.textContent = "PC'deki Steam > Ayarlar > Remote Play > Steam Link'i Eşleştir ekranına bu PIN'i girin:";
+          pairPollInterval = setInterval(async () => {
+            if (currentScreen() !== 'pairing') { clearTimers(); return; }
             try {
               const sr = await fetch(`/api/cloud/pair/status?id=${encodeURIComponent(d.pairingId)}`, { credentials: 'same-origin' });
               const sd = await sr.json();
               if (sd.state === 'paired') {
-                clearInterval(poll);
+                clearTimers();
                 await bridgeApi?.refreshHosts?.();
                 navigate('home');
               } else if (sd.state === 'error') {
-                clearInterval(poll);
+                clearTimers();
                 if (descEl) descEl.textContent = sd.error || 'Eşleştirme başarısız oldu.';
               }
             } catch {}
@@ -883,108 +859,59 @@ export function initOfficialScreens(bridgeApi) {
         } catch {
           if (descEl) descEl.textContent = 'Steam bulut sunucusuna bağlanılamadı.';
         }
-      });
-      bodyEl.querySelector('#qssPairStartReal')?.addEventListener('click', () => bridgeApi?.startPinPairing?.());
-      bodyEl.querySelector('#qssPairManual')?.addEventListener('click', () => navigate('other-computer'));
+      };
+
+      bodyEl.querySelector('#qssPairCloudStart')?.addEventListener('click', () => { void requestCloudPin(); });
       bodyEl.querySelector('#qssPairCancel')?.addEventListener('click', goBack);
-      (bodyEl.querySelector('#qssPairStartReal') || bodyEl.querySelector('#qssPairManual'))?.focus();
+      bodyEl.querySelector('#qssPairCloudStart')?.focus();
+      if (!manualPreview) void requestCloudPin();
       return;
     }
 
-    // 6b) CPINEntry & CHostEntry (Diğer Bilgisayar — Sayısal PIN & Kod Tuş Takımı)
+    // 6b) CPINEntry (Sayısal PIN Tuş Takımı — Etkileşimli PIN Doğrulama)
     if (scr === 'other-computer') {
       setHeader('Diğer Bilgisayar', { showBack: true, showHelp: false });
       const digits = getVendorManifest()?.roles?.digits || {};
-      const backspaceImg = digits['<'] ? `<img src="${assetUrl(digits['<'])}" alt="Sil" />` : '⌫';
-      const hostRows = [
-        ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-'],
-        ['S', 'L', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'],
-        ['J', 'K', 'M', 'N', 'O', 'P', 'R', 'T', 'U', 'V', 'W'],
-        ['X', 'Y', 'Z', '.', ':', '_', '<'],
-      ];
       bodyEl.innerHTML = `
         <div class="qss-entry-wrap">
-          <div class="qss-mode-tabs">
-            <button type="button" class="qss-mode-tab ${entryTab === 'pin' ? 'active' : ''}" id="qssModePin">PIN Girişi (4 Hane)</button>
-            <button type="button" class="qss-mode-tab ${entryTab === 'host' ? 'active' : ''}" id="qssModeHost">Bilgisayar / Kullanıcı Kodu</button>
+          <p class="qss-desc qss-desc--tight qss-desc--center">Uzak bilgisayarınıza bağlanmak için sayısal bir PIN girin</p>
+          <input type="text" id="qssOtherPin" class="qss-line-edit" inputmode="numeric" maxlength="4" placeholder="••••" aria-label="4 haneli PIN" />
+          <div class="qss-pin-keypad" id="qssPinKeypad">
+            ${['1', '2', '3', '4', '5', '6', '7', '8', '9', '<', '0'].map((d) => `
+              <button type="button" class="qss-pin-key" data-pin-key="${d}" aria-label="${d === '<' ? 'Sil' : `Rakam ${d}`}">
+                ${digits[d] ? `<img src="${assetUrl(digits[d])}" alt="${d === '<' ? 'Sil' : d}" />` : (d === '<' ? '⌫' : d)}
+              </button>`).join('')}
           </div>
-          ${entryTab === 'pin' ? `
-            <p class="qss-desc qss-desc--tight qss-desc--center">Uzak bilgisayarınıza bağlanmak için sayısal bir PIN girin</p>
-            <input type="text" id="qssOtherPin" class="qss-line-edit" inputmode="numeric" maxlength="4" placeholder="••••" aria-label="4 haneli PIN" />
-            <div class="qss-pin-keypad" id="qssPinKeypad">
-              ${['1', '2', '3', '4', '5', '6', '7', '8', '9', '<', '0'].map((d) => `
-                <button type="button" class="qss-pin-key" data-pin-key="${d}" aria-label="${d === '<' ? 'Sil' : `Rakam ${d}`}">
-                  ${digits[d] ? `<img src="${assetUrl(digits[d])}" alt="${d === '<' ? 'Sil' : d}" />` : (d === '<' ? '⌫' : d)}
-                </button>`).join('')}
-            </div>
-          ` : `
-            <p class="qss-desc qss-desc--tight qss-desc--center">Kullanıcı Kodunuzu (ör. SL-2RZAJ2) girin</p>
-            <input type="text" id="qssOtherHost" class="qss-line-edit qss-line-edit--host" value="${esc(state.userKey || '')}" maxlength="48" placeholder="SL-XXXXXX" aria-label="Kullanıcı Kodu" />
-            <div class="qss-host-keypad" id="qssHostKeypad">
-              ${hostRows.map((row) => `
-                <div class="qss-host-row">
-                  ${row.map((k) => `
-                    <button type="button" class="qss-host-key" data-host-key="${k}" aria-label="${k === '<' ? 'Sil' : k}">
-                      ${k === '<' ? backspaceImg : esc(k)}
-                    </button>`).join('')}
-                </div>`).join('')}
-            </div>
-          `}
           <div class="qss-bottom-row qss-bottom-row--center">
-            <button type="button" class="qss-btn" id="qssOtherOk">${entryTab === 'pin' ? 'Bitti' : 'Tamam'}</button>
+            <button type="button" class="qss-btn" id="qssOtherOk">Bitti</button>
             <button type="button" class="qss-btn" id="qssOtherCancel">İptal</button>
           </div>
         </div>`;
 
-      bodyEl.querySelector('#qssModePin')?.addEventListener('click', () => { entryTab = 'pin'; renderCurrent(); });
-      bodyEl.querySelector('#qssModeHost')?.addEventListener('click', () => { entryTab = 'host'; renderCurrent(); });
-
-      if (entryTab === 'pin') {
-        const pinEl = bodyEl.querySelector('#qssOtherPin');
-        pinEl?.addEventListener('input', () => {
-          pinEl.value = pinEl.value.replace(/\D/g, '').slice(0, 4);
-          pinEl.removeAttribute('data-error');
+      const pinEl = bodyEl.querySelector('#qssOtherPin');
+      pinEl?.addEventListener('input', () => {
+        pinEl.value = pinEl.value.replace(/\D/g, '').slice(0, 4);
+        pinEl.removeAttribute('data-error');
+      });
+      bodyEl.querySelectorAll('[data-pin-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const k = btn.dataset.pinKey;
+          if (!pinEl) return;
+          if (k === '<') pinEl.value = pinEl.value.slice(0, -1);
+          else if (pinEl.value.length < 4) pinEl.value += k;
+          pinEl.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        bodyEl.querySelectorAll('[data-pin-key]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const k = btn.dataset.pinKey;
-            if (!pinEl) return;
-            if (k === '<') pinEl.value = pinEl.value.slice(0, -1);
-            else if (pinEl.value.length < 4) pinEl.value += k;
-            pinEl.dispatchEvent(new Event('input', { bubbles: true }));
-          });
-        });
-        bodyEl.querySelector('#qssOtherOk')?.addEventListener('click', () => {
-          const code = pinEl?.value?.trim() || '';
-          if (!/^\d{4}$/.test(code)) {
-            pinEl?.setAttribute('data-error', 'true');
-            return;
-          }
-          bridgeApi?.submitPinCode?.(code);
-          goBack();
-        });
-        pinEl?.focus();
-      } else {
-        const hostInp = bodyEl.querySelector('#qssOtherHost');
-        bodyEl.querySelectorAll('[data-host-key]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const k = btn.dataset.hostKey;
-            if (!hostInp) return;
-            if (k === '<') hostInp.value = hostInp.value.slice(0, -1);
-            else if (hostInp.value.length < 48) hostInp.value += k;
-            hostInp.removeAttribute('data-error');
-          });
-        });
-        bodyEl.querySelector('#qssOtherOk')?.addEventListener('click', () => {
-          const val = hostInp?.value?.trim() || '';
-          if (bridgeApi?.setUserKey?.(val) === false) {
-            hostInp?.setAttribute('data-error', 'true');
-            return;
-          }
-          navigate('computers', { replace: true });
-        });
-        hostInp?.focus();
-      }
+      });
+      bodyEl.querySelector('#qssOtherOk')?.addEventListener('click', () => {
+        const code = pinEl?.value?.trim() || '';
+        if (!/^\d{4}$/.test(code)) {
+          pinEl?.setAttribute('data-error', 'true');
+          return;
+        }
+        bridgeApi?.submitPinCode?.(code);
+        goBack();
+      });
+      pinEl?.focus();
       bodyEl.querySelector('#qssOtherCancel')?.addEventListener('click', goBack);
       return;
     }
@@ -1226,7 +1153,7 @@ export function initOfficialScreens(bridgeApi) {
         </div>
         <div class="qss-bottom-row">
           <button type="button" class="qss-btn" id="qssBtnCustomize">Özelleştir</button>
-          <button type="button" class="qss-btn" id="qssBtnNetTest" ${hasHost ? '' : 'disabled'}>Ağ Testi</button>
+          <button type="button" class="qss-btn" id="qssBtnNetTest">Ağ Testi</button>
         </div>`;
       bodyEl.querySelectorAll('[data-preset-card]').forEach((b) => {
         b.addEventListener('click', () => {
@@ -1241,7 +1168,7 @@ export function initOfficialScreens(bridgeApi) {
         });
       });
       bodyEl.querySelector('#qssBtnCustomize')?.addEventListener('click', () => navigate('streaming-topics'));
-      bodyEl.querySelector('#qssBtnNetTest')?.addEventListener('click', () => { if (hasHost) navigate('network-test'); });
+      bodyEl.querySelector('#qssBtnNetTest')?.addEventListener('click', () => navigate('network-test'));
       bodyEl.querySelector('.qss-tile.active')?.focus();
       return;
     }
@@ -1340,7 +1267,7 @@ export function initOfficialScreens(bridgeApi) {
           ${renderOptionSelector({ key: 'videoQuality', label: 'Görüntü', options: ['Hızlı', 'Dengeli', 'Güzel'] })}
           ${renderOptionSelector({
             key: 'resLimit', label: 'Çözünürlük Sınırı', options: resOptions, displayFn: resLabel,
-            extraHtml: `<input type="number" class="qss-num-input" id="qssResW" value="${esc(prefs.customResW)}" min="0" max="7680" aria-label="Genişlik" /> <span>x</span> <input type="number" class="qss-num-input" id="qssResH" value="${esc(prefs.customResH)}" min="0" max="4320" aria-label="Yükseklik" />`,
+            extraHtml: `<span id="qssResCustomWrap" ${prefs.resLimit === 'auto' ? 'hidden' : ''}><input type="number" class="qss-num-input" id="qssResW" value="${esc(prefs.customResW)}" min="0" max="7680" aria-label="Genişlik" /> <span>x</span> <input type="number" class="qss-num-input" id="qssResH" value="${esc(prefs.customResH)}" min="0" max="4320" aria-label="Yükseklik" /></span>`,
           })}
           ${renderOptionSelector({
             key: 'fpsLimit', label: 'Kare Sayısı (FPS) Sınırı', options: fpsOptions, displayFn: fpsLabel,
@@ -1379,6 +1306,8 @@ export function initOfficialScreens(bridgeApi) {
             const [w, h] = val.split('x').map(Number);
             if (w && h) { prefs.customResW = w; prefs.customResH = h; }
           }
+          const customWrap = bodyEl.querySelector('#qssResCustomWrap');
+          if (customWrap) customWrap.hidden = val === 'auto';
           savePrefs(prefs);
         }
         if (k === 'fpsLimit') {
@@ -1457,7 +1386,7 @@ export function initOfficialScreens(bridgeApi) {
           ${renderOptionSelector({ key: 'bitrateMode', label: 'Steam Bit Hızı Modu', options: ['Otomatik (0)', 'Manuel'] })}
         </div>
         <div class="qss-bottom-row">
-          <button type="button" class="qss-btn" id="qssTopicNetTest" ${hasHost ? '' : 'disabled'}>Ağ Testi</button>
+          <button type="button" class="qss-btn" id="qssTopicNetTest">Ağ Testi</button>
         </div>`;
       wireSelectors(bodyEl, (k, val) => {
         if (k === 'bandwidthLimit') {
@@ -1466,7 +1395,7 @@ export function initOfficialScreens(bridgeApi) {
         }
       });
       bodyEl.querySelector('#qssBwNum')?.addEventListener('change', (e) => { prefs.customBandwidthMbps = Number(e.target.value); savePrefs(prefs); syncAppControls(); });
-      bodyEl.querySelector('#qssTopicNetTest')?.addEventListener('click', () => { if (hasHost) navigate('network-test'); });
+      bodyEl.querySelector('#qssTopicNetTest')?.addEventListener('click', () => navigate('network-test'));
       (focusKey ? bodyEl.querySelector(`[data-opt-key="${focusKey}"]`) : bodyEl.querySelector('.qss-selector'))?.focus();
       return;
     }
@@ -1706,7 +1635,8 @@ export function initOfficialScreens(bridgeApi) {
     isDialogOpen: () => Boolean(cpDialog?.open),
     refresh: () => {
       applyHomeTurkishStrings();
-      if (!hostEl.hidden) renderCurrent();
+      const cur = currentScreen();
+      if (!hostEl.hidden && (cur === 'computers' || cur === 'computer-settings')) renderCurrent();
     },
     getPrefs: () => prefs,
     syncHomeStatusIcons: applyHomeTurkishStrings,
