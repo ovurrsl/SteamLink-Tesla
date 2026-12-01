@@ -357,6 +357,7 @@ export function buildManifest({ pngs = [], svgs = [], names = [], colors = [], q
     arrowRight: q('/resources/UI/arrow_right.svg'),
     connecting: q('/resources/connecting.gif'),
     supportQr: q('/resources/support_url.png'),
+    virtualHere: q('/resources/virtualhere.svg'),
     power: touchIcons.power || q('/resources/icons/close_button.svg'),
     settingsDisplay: q('/resources/icons/settings_display.svg'),
     settingsAudio: q('/resources/icons/settings_audio.svg'),

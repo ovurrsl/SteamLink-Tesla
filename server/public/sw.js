@@ -1,5 +1,17 @@
-const CACHE = 'steamlink-shell-v6';
-const SHELL = ['./', './index.html', './app.js', './style.css', './gamepad-map.js', './stream-prefs.js', './manifest.webmanifest'];
+const CACHE = 'steamlink-shell-v7';
+const SHELL = [
+  './',
+  './index.html',
+  './app.js',
+  './theme.js',
+  './steamlink-screens.js',
+  './style.css',
+  './home.css',
+  './steamlink-qss.css',
+  './gamepad-map.js',
+  './stream-prefs.js',
+  './manifest.webmanifest',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).catch(() => {}));
@@ -13,7 +25,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/vendor-steamlink/')) return;
   event.respondWith(
     fetch(event.request).then((response) => {
       const copy = response.clone();

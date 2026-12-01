@@ -129,9 +129,9 @@ export function syncVendorStatusRows({ hostOk, padOk, netOk, padKind = 'generic'
 
   // Kontrolcü satırı ikonu
   const padEl = root.querySelector('#btnPadRow .sl-status-icon');
-  const padIcon = padKind === 'steam' && roles.steamControllerSimple
-    ? roles.steamControllerSimple
-    : roles.controller;
+  const padIcon = padKind === 'touch' && roles.devices
+    ? roles.devices
+    : (padKind === 'steam' && roles.steamControllerSimple ? roles.steamControllerSimple : roles.controller);
   if (padEl && padIcon) {
     if (padEl.tagName === 'IMG') {
       if (padEl.getAttribute('src') !== assetUrl(padIcon)) padEl.src = assetUrl(padIcon);

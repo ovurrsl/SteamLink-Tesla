@@ -9,8 +9,9 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./style.css?v=0.6.2" />
-  <link rel="stylesheet" href="./home.css?v=0.6.2" />
+  <link rel="stylesheet" href="./style.css?v=0.6.3" />
+  <link rel="stylesheet" href="./home.css?v=0.6.3" />
+  <link rel="stylesheet" href="./steamlink-qss.css?v=0.6.3" />
 </head>
 <body>
   <div class="sl-bg" aria-hidden="true">
@@ -23,41 +24,54 @@
   <div class="app">
     <div class="home-stage sl-stage" id="homeStage">
       <h1 class="sl-title">Steam Link</h1>
-      <p class="sl-sub">Stream games from your computer with Steam.</p>
+      <p class="sl-sub">Bilgisayarınızdaki oyunları Steam aracılığıyla yayınlayın.</p>
       <div class="sl-top-actions">
-        <button class="sl-round" id="btnSettings" type="button" aria-label="Settings">
+        <button class="sl-round" id="btnSettings" type="button" aria-label="Ayarlar">
           <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" stroke-linecap="round" />
           </svg>
         </button>
-        <button class="sl-round" id="btnHelp" type="button" aria-label="Help">?</button>
+        <button class="sl-round" id="btnHelp" type="button" aria-label="Yardım">?</button>
       </div>
       <button class="sl-start" id="btnPlay" type="button">
         <span class="sl-play-badge" aria-hidden="true"><span class="sl-play-tri"></span></span>
-        <span class="sl-start-label">Start Playing</span>
+        <span class="sl-start-label">Oynamaya Başla</span>
       </button>
+      <div class="sl-disabled-area" id="slDisabledArea" aria-hidden="true"></div>
       <button class="sl-status" id="btnHostRow" type="button" data-nav="skip">
         <svg class="sl-status-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="16" rx="1.5" fill="none" stroke="#fff" stroke-width="2"/><path d="M11 25h10M16 21v4" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
-        <span class="sl-status-label" id="rowHostName">No Computer</span>
+        <span class="sl-status-label" id="rowHostName">Bilgisayar Yok</span>
         <span class="sl-mark bad" id="rowHostMark" aria-hidden="true"></span>
       </button>
-      <div class="sl-status" id="btnPadRow">
+      <button class="sl-status" id="btnPadRow" type="button">
         <svg class="sl-status-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="10" width="24" height="12" rx="6" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 16h5M12.5 13.5v5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
-        <span class="sl-status-label" id="rowPadName">No Controller</span>
-        <span class="sl-mark bad" id="rowPadMark" aria-hidden="true"></span>
-      </div>
-      <div class="sl-status" id="btnNetRow">
+        <span class="sl-status-label" id="rowPadName">Dokunmatik Kontrolcü</span>
+        <span class="sl-mark ok" id="rowPadMark" aria-hidden="true"></span>
+      </button>
+      <button class="sl-status" id="btnNetRow" type="button">
         <svg class="sl-status-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 14a12 12 0 0 1 20 0M10 18a7 7 0 0 1 12 0" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="23" r="1.6" fill="#fff"/></svg>
-        <span class="sl-status-label" id="rowNetName">No Connection</span>
-        <span class="sl-mark bad" id="rowNetMark" aria-hidden="true"></span>
-      </div>
+        <span class="sl-status-label" id="rowNetName">Ağ Testi Hazır</span>
+        <span class="sl-mark ok" id="rowNetMark" aria-hidden="true"></span>
+      </button>
+      <div class="sl-home-games" id="slHomeGames" hidden></div>
     </div>
     <p class="sr-only" id="statusLine" role="status" aria-live="polite"></p>
     <span id="pillNet" hidden></span>
     <span id="pillPad" hidden></span>
 
   </div>
+
+  <!-- Resmi Steam Link Tam Ekran QSS Panel Yönlendiricisi -->
+  <section class="sl-screen-host" id="slScreenHost" hidden aria-live="polite">
+    <header class="qss-header" id="qssHeader">
+      <button class="qss-header-btn" id="qssBtnBack" type="button" aria-label="Geri"></button>
+      <h1 class="qss-title" id="qssTitle"></h1>
+      <button class="qss-header-btn" id="qssBtnHelp" type="button" aria-label="Yardım"></button>
+    </header>
+    <div class="qss-sep"></div>
+    <main class="qss-body" id="qssBody"></main>
+  </section>
 
   <section class="sl-overlay" id="hostSelect" hidden>
     <div class="home-stage sl-stage">

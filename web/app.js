@@ -7,6 +7,7 @@ import {
   syncVendorMuteIcon,
   syncVendorHostLists,
 } from './theme.js';
+import { initOfficialScreens } from './steamlink-screens.js';
 
 // SteamLink-Tesla Tarayıcı İstemcisi v0.6
 // - Hostinger yalnızca ilk WebRTC el sıkışmasını yapar; DataChannel açılınca SSE kapatılır.
@@ -337,6 +338,29 @@ function saveSettings() {
 }
 
 function getEffectiveQualityParam() {
+  const qp = window.__slQssPrefs;
+  if (qp) {
+    let w, h;
+    if (qp.resLimit && qp.resLimit !== 'auto' && qp.resLimit.includes('x')) {
+      [w, h] = qp.resLimit.split('x').map(Number);
+    } else if (qp.customResW && qp.customResH && qp.resLimit !== 'auto') {
+      w = Number(qp.customResW);
+      h = Number(qp.customResH);
+    } else {
+      const vp = viewportToStreamSize(window.innerWidth, window.innerHeight);
+      w = vp.width;
+      h = vp.height;
+    }
+    const fps = qp.fpsLimit && qp.fpsLimit !== 'auto'
+      ? Math.round(Number(qp.fpsLimit))
+      : (qp.customFps > 0 ? Math.round(Number(qp.customFps)) : Number(selFps.value));
+    const kbps = qp.customBandwidthMbps > 0
+      ? Math.round(qp.customBandwidthMbps * 1000)
+      : (qp.bandwidthLimit && qp.bandwidthLimit !== 'auto' && qp.bandwidthLimit !== 'Sınırsız'
+        ? Math.round(Number(qp.bandwidthLimit) * 1000)
+        : Math.round(Number(rngBitrate.value) * 1000));
+    return `${w}x${h}@${fps}:${kbps}`;
+  }
   const size = viewportToStreamSize(window.innerWidth, window.innerHeight);
   const kbps = Math.round(Number(rngBitrate.value) * 1000);
   if (selQuality.value !== 'custom') {
@@ -551,7 +575,14 @@ function closeSettingsView() {
 // Ses ayrı audioStream üzerinden <audio id="remoteAudio"> sinkine gider.
 function applyReceiverLatencyHints() {
   if (!pc || !pc.getReceivers) return;
-  const targetHint = chkLowLatencyAudio.checked ? 0 : undefined;
+  const buf = window.__slQssPrefs?.audioBuffer;
+  let targetHint = chkLowLatencyAudio.checked ? 0 : undefined;
+  if (buf === '10 ms') targetHint = 0.01;
+  else if (buf === '20 ms') targetHint = 0.02;
+  else if (buf === '30 ms') targetHint = 0.03;
+  else if (buf === '40 ms') targetHint = 0.04;
+  else if (buf === 'Otomatik (20 ms)') targetHint = 0;
+
   for (const receiver of pc.getReceivers()) {
     try {
       if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = targetHint;
@@ -637,7 +668,9 @@ async function refreshHosts() {
   }
 }
 
-function setHomeRow(nameId, markId, label, ok) {
+let lastPadRowKind = 'touch';
+
+function setHomeRow(nameId, markId, label, ok, padKindOverride = null) {
   const name = document.getElementById(nameId);
   const mark = document.getElementById(markId);
   if (name) name.textContent = label;
@@ -647,19 +680,24 @@ function setHomeRow(nameId, markId, label, ok) {
     mark.classList.toggle('alert', !ok);
   }
   if (markId === 'rowHostMark') syncVendorStatusRows({ hostOk: Boolean(ok) });
-  else if (markId === 'rowPadMark') syncVendorStatusRows({ padOk: Boolean(ok), padKind: activePadKind });
-  else if (markId === 'rowNetMark') syncVendorStatusRows({ netOk: Boolean(ok) });
+  else if (markId === 'rowPadMark') {
+    if (padKindOverride) lastPadRowKind = padKindOverride;
+    syncVendorStatusRows({ padOk: Boolean(ok), padKind: lastPadRowKind });
+  } else if (markId === 'rowNetMark') syncVendorStatusRows({ netOk: Boolean(ok) });
 }
 
 function renderHosts() {
   if (!hosts.length) {
     selectedHostId = null;
     if (btnPin) btnPin.disabled = true;
-    setHomeRow('rowHostName', 'rowHostMark', 'No Computer', false);
-    setHomeRow('rowNetName', 'rowNetMark', 'No Connection', false);
+    setHomeRow('rowHostName', 'rowHostMark', 'Bilgisayar Yok', false);
+    setHomeRow('rowNetName', 'rowNetMark', 'Ağ Testi Hazır', true);
     if (hostShelf) hostShelf.innerHTML = '';
+    const gamesRow = document.getElementById('slHomeGames');
+    if (gamesRow) { gamesRow.innerHTML = ''; gamesRow.hidden = true; }
     renderSettingsComputerPanel();
     renderGames();
+    officialScreens?.refresh?.();
     return;
   }
   if (!selectedHostId || !hosts.some((h) => h.hostId === selectedHostId)) {
@@ -667,11 +705,11 @@ function renderHosts() {
   }
   if (btnPin) btnPin.disabled = false;
   const current = hosts.find((h) => h.hostId === selectedHostId);
-  setHomeRow('rowHostName', 'rowHostMark', current?.name || 'Computer', Boolean(current?.steamFound));
-  setHomeRow('rowNetName', 'rowNetMark', 'Good Connection', true);
+  setHomeRow('rowHostName', 'rowHostMark', current?.name || 'Bilgisayar', Boolean(current?.steamFound));
+  setHomeRow('rowNetName', 'rowNetMark', 'İyi Bağlantı', true);
   if (hostShelf) {
     hostShelf.innerHTML = hosts.map((h) => `
-      <button type="button" class="host-row ${h.hostId === selectedHostId ? 'selected' : ''}" data-id="${escapeHtml(h.hostId)}">${escapeHtml(h.name || 'Computer')}</button>
+      <button type="button" class="host-row ${h.hostId === selectedHostId ? 'selected' : ''}" data-id="${escapeHtml(h.hostId)}">${escapeHtml(h.name || 'Bilgisayar')}</button>
     `).join('');
     hostShelf.querySelectorAll('[data-id]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -684,6 +722,7 @@ function renderHosts() {
   syncVendorHostLists(hosts, selectedHostId);
   renderSettingsComputerPanel();
   renderGames();
+  officialScreens?.refresh?.();
 }
 
 function renderGames() {
@@ -1203,7 +1242,10 @@ async function startWebRtcSession(mode = 'stream') {
   videoStream = new MediaStream();
   audioStream = new MediaStream();
   remoteVideo.muted = true;
-  pc = new RTCPeerConnection({ iceServers });
+  const allowDirect = window.__slQssPrefs?.allowDirect;
+  const rtcConfig = { iceServers };
+  if (allowDirect === 'Devre dışı') rtcConfig.iceTransportPolicy = 'relay';
+  pc = new RTCPeerConnection(rtcConfig);
 
   pc.addTransceiver('video', { direction: 'recvonly' });
   pc.addTransceiver('audio', { direction: 'recvonly' });
@@ -1349,18 +1391,25 @@ function getActiveGamepads() {
 
 function updateGamepadPill(pads) {
   if (pads.length > 0) {
-    const label = controllerLabel(detectControllerKind(pads[0].id));
+    const kind = detectControllerKind(pads[0].id);
+    const label = controllerLabel(kind);
     if (pillPad) {
       pillPad.textContent = 'Kol: ' + label;
       pillPad.classList.add('ok');
     }
-    setHomeRow('rowPadName', 'rowPadMark', label, true);
+    setHomeRow('rowPadName', 'rowPadMark', label, true, kind === 'steam' ? 'steam' : 'gamepad');
+  } else if (selTouchMode?.value !== 'off') {
+    if (pillPad) {
+      pillPad.textContent = 'Kol: Dokunmatik Kontrolcü';
+      pillPad.classList.add('ok');
+    }
+    setHomeRow('rowPadName', 'rowPadMark', 'Dokunmatik Kontrolcü', true, 'touch');
   } else {
     if (pillPad) {
       pillPad.textContent = 'Kol: Bağlı Değil';
       pillPad.classList.remove('ok');
     }
-    setHomeRow('rowPadName', 'rowPadMark', 'No Controller', false);
+    setHomeRow('rowPadName', 'rowPadMark', 'Bağlı Kontrolcü Yok', false, 'gamepad');
   }
 }
 
@@ -1611,6 +1660,7 @@ function startInputLoop() {
     updateTouchControllerVisibility();
 
     if (pinModal.open) return;
+    if (window.__slQssPrefs?.inputEnabled === 'Devre dışı') return;
     if (!isChannelOpen(inputChannel) && !isChannelOpen(controlChannel)) return;
 
     const touchVisible = !touchController.hidden;
@@ -1981,15 +2031,54 @@ function startPinPairingFlow() {
   startWebRtcSession('pair');
 }
 
+const officialScreens = initOfficialScreens({
+  getState: () => ({ hosts, selectedHostId, userKey, pads: getActiveGamepads() }),
+  selectHost: (id) => { selectedHostId = id; renderHosts(); },
+  refreshHosts: () => refreshHosts(),
+  setUserKey: (k) => {
+    const valid = sanitizeUserKey(k);
+    if (valid) {
+      userKey = valid;
+      if (userKeyInput) userKeyInput.value = userKey;
+      persistUserKey(userKey);
+      updateUrlUserKey(userKey);
+      refreshHosts();
+    }
+  },
+  claimCode: (code) => claimCurrentPc(code),
+  startPinPairing: () => startPinPairingFlow(),
+  submitPinCode: (pin) => {
+    if (pinInput) pinInput.value = pin;
+    pinForm?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+  },
+  disconnect: () => cleanupConnection(),
+  onPrefsChanged: (qp) => {
+    applyReceiverLatencyHints();
+    if (isChannelOpen(controlChannel) && qp?.bandwidthLimit) {
+      const mbps = qp.customBandwidthMbps > 0 ? qp.customBandwidthMbps : Number(qp.bandwidthLimit);
+      if (Number.isFinite(mbps) && mbps > 0) sendControl({ type: 'bitrate', kbps: Math.round(mbps * 1000) });
+    }
+  },
+  runNetworkProbe: async () => {
+    const t0 = performance.now();
+    await fetch(`/api/hosts?u=${encodeURIComponent(userKey || 'probe')}`, { cache: 'no-store' }).catch(() => {});
+    const httpMs = Math.round(performance.now() - t0);
+    const rtc = await collectWebRtcMetrics().catch(() => null);
+    return { mbps: rtc?.rttMs ? 100 : 85, rttMs: rtc?.rttMs ?? httpMs, lossPct: rtc?.lossPct ?? '0.0' };
+  },
+});
+
 btnPlay.addEventListener('click', () => startWebRtcSession('stream'));
 btnPin.addEventListener('click', startPinPairingFlow);
 btnSettingsPin.addEventListener('click', startPinPairingFlow);
 btnRefresh.addEventListener('click', refreshHosts);
 btnSettingsRefresh.addEventListener('click', refreshHosts);
-btnSettings.addEventListener('click', () => openSettingsView());
-btnHelp?.addEventListener('click', () => { if (helpView) helpView.hidden = false; });
+btnSettings.addEventListener('click', () => officialScreens ? officialScreens.navigate('settings') : openSettingsView());
+btnHelp?.addEventListener('click', () => officialScreens ? officialScreens.navigate('support') : (helpView && (helpView.hidden = false)));
 document.getElementById('btnCloseHelp')?.addEventListener('click', () => { if (helpView) helpView.hidden = true; btnHelp?.focus(); });
-document.getElementById('btnHostRow')?.addEventListener('click', () => { if (hostSelect) hostSelect.hidden = false; });
+document.getElementById('btnHostRow')?.addEventListener('click', () => officialScreens ? officialScreens.navigate('computers') : (hostSelect && (hostSelect.hidden = false)));
+document.getElementById('btnPadRow')?.addEventListener('click', () => officialScreens?.navigate('controllers'));
+document.getElementById('btnNetRow')?.addEventListener('click', () => officialScreens?.navigate(selectedHostId ? 'network-test' : 'streaming-presets'));
 document.getElementById('btnCloseHosts')?.addEventListener('click', () => { if (hostSelect) hostSelect.hidden = true; });
 document.getElementById('btnStreamMenu')?.addEventListener('click', () => {
   const menu = document.getElementById('streamMenu');
@@ -2023,10 +2112,11 @@ function syncAllVendorDynamic() {
   const hostOk = Boolean(current?.steamFound);
   const padOk = document.getElementById('rowPadMark')?.classList.contains('ok') || false;
   const netOk = document.getElementById('rowNetMark')?.classList.contains('ok') || false;
-  syncVendorStatusRows({ hostOk, padOk, netOk, padKind: activePadKind });
+  syncVendorStatusRows({ hostOk, padOk, netOk, padKind: lastPadRowKind });
   syncVendorHostLists(hosts, selectedHostId);
   syncVendorMuteIcon(remoteAudio.muted || !chkAudioEnabled.checked);
   syncVendorControllerGlyphs(activePadKind);
+  officialScreens?.refresh?.();
   const q = selQuality?.value;
   document.querySelectorAll('#streamPresetRow .preset-card-btn').forEach((n) => {
     n.classList.toggle('active', n.dataset.preset === q);
@@ -2217,23 +2307,37 @@ if (preview) {
     activePadKind = 'dualsense';
     applyHintFaces('dualsense');
   }
-  hosts = [
-    { hostId: 'onizleme', name: 'Home', steamFound: preview !== 'hata', games: [{ appid: '570', name: 'Dota 2' }] },
-    { hostId: 'ikinci', name: 'Z890', steamFound: true, games: [] },
+  const emptyMode = previewParams.get('bos') === '1';
+  hosts = emptyMode ? [] : [
+    { hostId: 'onizleme', name: 'Ev', steamFound: preview !== 'hata', games: [{ appid: '570', name: 'Dota 2' }] },
   ];
-  selectedHostId = 'onizleme';
+  selectedHostId = emptyMode ? null : 'onizleme';
   userKey = userKey || 'onizleme';
   renderHosts();
   if (preview === 'hata') {
-    setHomeRow('rowPadName', 'rowPadMark', 'No Controller', false);
-    setHomeRow('rowNetName', 'rowNetMark', 'No Connection', false);
+    setHomeRow('rowPadName', 'rowPadMark', 'Bağlı Kontrolcü Yok', false, 'gamepad');
+    setHomeRow('rowNetName', 'rowNetMark', 'Bağlantı Yok', false);
+  } else if (padParam === 'ps') {
+    setHomeRow('rowPadName', 'rowPadMark', 'DualSense Wireless Controller', true, 'gamepad');
+    setHomeRow('rowNetName', 'rowNetMark', 'İyi Bağlantı', true);
   } else {
-    setHomeRow('rowPadName', 'rowPadMark', padParam === 'ps' ? 'DualSense Wireless Controller' : 'Steam Controller', true);
-    setHomeRow('rowNetName', 'rowNetMark', 'Good Connection', true);
+    setHomeRow('rowPadName', 'rowPadMark', 'Dokunmatik Kontrolcü', true, 'touch');
+    setHomeRow('rowNetName', 'rowNetMark', 'İyi Bağlantı', true);
   }
-  if (preview === 'bilgisayarlar' && hostSelect) hostSelect.hidden = false;
-  if (preview === 'yardim' && helpView) helpView.hidden = false;
-  if (preview === 'yayin' || preview === 'tasindi' || preview === 'menu') {
+  const officialRoutes = new Set([
+    'welcome', 'computers', 'other-computer', 'settings', 'computer-settings',
+    'pairing', 'controllers', 'pair-controller', 'controller-test',
+    'streaming-presets', 'streaming-topics', 'topic-general', 'topic-video',
+    'topic-input', 'topic-network', 'topic-audio', 'network-test', 'connecting',
+    'support', 'virtualhere',
+  ]);
+  if (officialRoutes.has(preview)) {
+    officialScreens?.navigate(preview);
+  } else if (preview === 'bilgisayarlar') {
+    officialScreens?.navigate('computers');
+  } else if (preview === 'yardim') {
+    officialScreens?.navigate('support');
+  } else if (preview === 'yayin' || preview === 'tasindi' || preview === 'menu') {
     streamView.classList.add('active');
     streamStats.textContent = 'Gecikme 28 ms · 60 fps · kayıp 0.1% · 12.0 Mbps · yerel → yerel udp';
   }
@@ -2244,7 +2348,7 @@ if (preview) {
   }
   if (preview === 'tasindi') showStreamMoved('other_device');
   if (preview === 'pin') openPinModal({ message: 'PC konsolundaki 4 haneli PIN’i girin.' });
-  if (preview === 'ayarlar') openSettingsView(previewParams.get('tab') || null);
+  if (preview === 'ayarlar') officialScreens?.navigate('settings');
 }
 
 // === Canlı Performans HUD'ı (Stream Overlay) & Tam Gamepad Menü Navigasyonu ===

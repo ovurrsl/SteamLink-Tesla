@@ -360,9 +360,11 @@ html[data-vendor-theme="1"] .sl-start {
 html[data-vendor-theme="1"] .sl-start:hover {
   background: var(--sl-qss-btn-hover, #1AB2FF);
 }
-html[data-vendor-theme="1"] .sl-start:focus-visible {
+html[data-vendor-theme="1"] .sl-start:focus-visible,
+html[data-vendor-theme="1"] .sl-start.gp-focus {
   background: var(--sl-qss-btn-selected, #0099E6);
-  box-shadow: none;
+  outline: none !important;
+  box-shadow: none !important;
 }
 html[data-vendor-theme="1"] .sl-start:active {
   background: var(--sl-qss-btn-pressed, #33AAFF);
@@ -380,8 +382,9 @@ html[data-vendor-theme="1"] .sl-play-svg {
   object-fit: contain;
 }
 html[data-vendor-theme="1"] .sl-start-label {
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 /* MainPanelStatusArea */
