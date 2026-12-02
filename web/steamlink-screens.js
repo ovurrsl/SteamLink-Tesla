@@ -836,8 +836,13 @@ export function initOfficialScreens(bridgeApi) {
         return headers;
       };
 
+      let pinRequestInFlight = false;
       const requestCloudPin = async () => {
+        if (pinRequestInFlight) return;
+        pinRequestInFlight = true;
         clearTimers();
+        const startBtn = bodyEl.querySelector('#qssPairCloudStart');
+        if (startBtn) startBtn.disabled = true;
         const pinEl = bodyEl.querySelector('#qssPairPinVal');
         const descEl = bodyEl.querySelector('.qss-desc');
         if (descEl) descEl.textContent = 'Steam bulut PIN alınıyor...';
@@ -890,6 +895,9 @@ export function initOfficialScreens(bridgeApi) {
           }, 1500);
         } catch {
           if (descEl) descEl.textContent = 'Steam bulut sunucusuna bağlanılamadı.';
+        } finally {
+          pinRequestInFlight = false;
+          if (startBtn && currentScreen() === 'pairing') startBtn.disabled = false;
         }
       };
 

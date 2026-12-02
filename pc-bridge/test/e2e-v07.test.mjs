@@ -277,7 +277,7 @@ async function createPageSession(cdp) {
 // 1. Sync & Extracted Reference Assets Parity
 // ============================================================================
 
-test('E2E-1: web/ <-> server/public/ SHA-256 sync, ?v=0.7.6 cache-busters, and 90 QRC + 7 CControllerOverlay assets', async () => {
+test('E2E-1: web/ <-> server/public/ SHA-256 sync, ?v=0.7.7 cache-busters, and 90 QRC + 7 CControllerOverlay assets', async () => {
   const { stdout, stderr } = await execFileAsync(process.execPath, [
     path.join(REPO_ROOT, 'tools/sync-public.mjs'),
     '--check',
@@ -291,13 +291,13 @@ test('E2E-1: web/ <-> server/public/ SHA-256 sync, ?v=0.7.6 cache-busters, and 9
   assert.equal(syncReport.extraInDest.length, 0);
   assert.ok(syncReport.matched.length >= 18, `Expected >=18 matched files, got ${syncReport.matched.length}`);
 
-  // Verify index.html ?v=0.7.6 cache-busters and zero inline style= attributes
+  // Verify index.html ?v=0.7.7 cache-busters and zero inline style= attributes
   for (const dir of ['web', 'server/public']) {
     const html = await fs.readFile(path.join(REPO_ROOT, dir, 'index.html'), 'utf8');
-    assert.match(html, /style\.css\?v=0\.7\.6/);
-    assert.match(html, /home\.css\?v=0\.7\.6/);
-    assert.match(html, /steamlink-qss\.css\?v=0\.7\.6/);
-    assert.match(html, /app\.js\?v=0\.7\.6/);
+    assert.match(html, /style\.css\?v=0\.7\.7/);
+    assert.match(html, /home\.css\?v=0\.7\.7/);
+    assert.match(html, /steamlink-qss\.css\?v=0\.7\.7/);
+    assert.match(html, /app\.js\?v=0\.7\.7/);
     assert.equal(/\sstyle\s*=/i.test(html), false, `${dir}/index.html must not contain inline style= (CSP)`);
   }
 

@@ -9,3 +9,4 @@ pc-bridge/logs/
 web/vendor-steamlink/
 server/public/vendor-steamlink/
 server/data/
+bin/

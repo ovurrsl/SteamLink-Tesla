@@ -469,6 +469,16 @@ export function createServer(options = {}) {
     if (p === '/api/cloud/pair/start' && req.method === 'POST') {
       const account = accountFrom(req);
       if (!account) return sendJson(res, 401, { ok: false, error: 'Önce Steam ile giriş yapın' });
+      const now = Date.now();
+      for (const [oldId, oldEntry] of pendingCloudPairs.entries()) {
+        if (now - oldEntry.createdAt > 10 * 60 * 1000 || (oldEntry.accountId === account.id && oldEntry.state === 'waiting')) {
+          oldEntry.superseded = true;
+          oldEntry.state = 'error';
+          oldEntry.error = 'Yeni PIN oluşturuldu.';
+          try { oldEntry.cmClient?.close?.(); } catch {}
+          pendingCloudPairs.delete(oldId);
+        }
+      }
       try {
         const [{ CmRemotePlayClient }, { generateClientId }] = await Promise.all([
           import('../pc-bridge/steam/cm-remoteplay.mjs'),
@@ -486,11 +496,13 @@ export function createServer(options = {}) {
           cmClient,
           host: null,
           error: null,
+          superseded: false,
           createdAt: Date.now(),
         };
         pendingCloudPairs.set(pairingId, entry);
         cmClient.publishAndAwaitPairing({ deviceId, pin, deviceName: 'SteamLink-Tesla' })
           .then((paired) => {
+            if (entry.superseded) return;
             console.log(`[cloud-pair] paired account=${account.id} steamId=${paired.steamId} hostClientId=${paired.hostClientId} deviceId=${paired.deviceId}`);
             const hostId = `cloud-${paired.hostClientId || paired.deviceId}`;
             const saved = accounts.addPairedHost(account.id, {
@@ -506,6 +518,7 @@ export function createServer(options = {}) {
             cmClient.close();
           })
           .catch((err) => {
+            if (entry.superseded) return;
             console.error(`[cloud-pair] error account=${account.id}: ${err?.message || err}`);
             entry.state = 'error';
             entry.error = err?.message || 'Eşleştirme başarısız';
