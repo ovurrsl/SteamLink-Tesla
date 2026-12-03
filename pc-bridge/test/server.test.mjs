@@ -519,3 +519,46 @@ test('bridge exports RTCIceCandidate & RTCSessionDescription and server/index.mj
   const serverSrc = await fs.readFile(path.resolve(import.meta.dirname, '../../server/index.mjs'), 'utf8');
   assert.equal(/import\(\s*['"]werift['"]\s*\)/.test(serverSrc), false, 'server/index.mjs must import werift types from bridge.mjs, not bare import("werift")');
 });
+
+test('cloud /api/ice returns built-in TURN servers for authenticated paired cloud host', async () => {
+  const accounts = createAccountBook();
+  const anon = accounts.createAnonSession();
+  accounts.addPairedHost(anon.accountId, {
+    hostId: 'cloud-987654321',
+    name: 'Tesla Cloud PC',
+    steamId: '76561198000001234',
+    hostClientId: '987654321',
+    deviceId: '1122334455',
+    secretKeyHex: '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff',
+  });
+
+  const srv = await startTestServer({
+    accounts,
+    enableCloudTurn: true,
+    turnUdpPort: 0,
+    turnTcpPort: 0,
+    publicIp: '203.0.113.55',
+    discoverPublicIp: false,
+  });
+
+  try {
+    const res = await fetch(`${srv.baseUrl}/api/ice?hostId=cloud-987654321`, {
+      headers: { Authorization: `Bearer ${anon.token}` },
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    const turnEntry = body.iceServers.find((s) => Array.isArray(s.urls) && s.urls.some((u) => u.startsWith('turn:203.0.113.55:')));
+    assert.ok(turnEntry, 'Expected built-in TURN entry for cloud host');
+    assert.ok(turnEntry.urls.some((u) => u.includes('transport=udp')));
+    assert.ok(turnEntry.urls.some((u) => u.includes('transport=tcp')));
+    assert.ok(turnEntry.username && turnEntry.credential);
+
+    // Unauthenticated request must NOT leak TURN credentials
+    const unauthRes = await fetch(`${srv.baseUrl}/api/ice?hostId=cloud-987654321`);
+    const unauthBody = await unauthRes.json();
+    assert.deepEqual(unauthBody.iceServers, []);
+  } finally {
+    await srv.close();
+  }
+});

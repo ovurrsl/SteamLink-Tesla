@@ -1,13 +1,68 @@
 // Tarayıcı ve köprü aynı fonksiyonu kullanır (pc-bridge ../web/stream-prefs.js).
 
-export function detectTeslaHardware(ua = '', dpr = 1, cores = 0) {
+export function probeGpuRenderer(doc = typeof document !== 'undefined' ? document : null) {
+  if (!doc || typeof doc.createElement !== 'function') return '';
+  try {
+    const canvas = doc.createElement('canvas');
+    const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    if (!gl) return '';
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = dbg
+      ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)
+      : gl.getParameter(gl.RENDERER);
+    gl.getExtension('WEBGL_lose_context')?.loseContext?.();
+    return typeof renderer === 'string' ? renderer : '';
+  } catch {
+    return '';
+  }
+}
+
+function matchesTeslaViewport(width, height, dpr) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  if (w <= 0 || h <= 0) return false;
+  const near = (a, b, tol = 28) => Math.abs(a - b) <= tol;
+  // 2026.26+ Model 3/Y full (1254x784 @ 1.53 DPR), split (773x601), legacy 1920x1200, Model S/X (~1438x850 @ 1.53 DPR or 2200x1300)
+  if (near(w, 1254) && near(h, 784, 96)) return true;
+  if (near(w, 773) && near(h, 601, 96)) return true;
+  if (near(w, 1920) && near(h, 1200, 120)) return true;
+  if (near(w, 1438) && near(h, 850, 110)) return true;
+  if (near(w, 2200) && near(h, 1300, 140)) return true;
+  if (Math.abs((Number(dpr) || 1) - 1.53) <= 0.06 && w >= 700 && w <= 1500) return true;
+  return false;
+}
+
+export function detectTeslaHardware(ua = '', dpr = 1, cores = 0, extra = {}) {
   const s = String(ua || '');
-  const isTesla = /Tesla|QtCarBrowser/i.test(s);
+  const uaTesla = /Tesla|QtCarBrowser/i.test(s);
   const chromeMatch = /Chrome\/(\d+)/i.exec(s);
   const chromeMajor = chromeMatch ? Number(chromeMatch[1]) : 0;
-  // MCU2 (Intel Atom) genellikle Chrome <= 96 / dpr 1 / düşük çekirdek; MCU3 (AMD Ryzen) daha yüksek dpr veya güncel Chrome
-  const isMcu2 = isTesla && ((chromeMajor > 0 && chromeMajor < 100) || (dpr <= 1 && cores > 0 && cores <= 4));
-  const isMcu3 = isTesla && !isMcu2;
+  const isNonTeslaOs = /Windows NT|Macintosh|Mac OS X|iPhone|iPad|iPod|Android|CrOS/i.test(s);
+  const isLinuxX64 = !isNonTeslaOs && /Linux.*(?:x86_64|amd64)|X11;\s*(?:GNU\/)?Linux/i.test(s);
+
+  const coarsePointer = Boolean(extra?.coarsePointer);
+  const devMem = Number(extra?.deviceMemory || 0);
+  const gpu = String(extra?.gpuRenderer || '');
+  const vpMatch = matchesTeslaViewport(extra?.width, extra?.height, dpr);
+  const dpr153 = Math.abs((Number(dpr) || 1) - 1.53) <= 0.06;
+
+  // 2026.26+ Chromium 148 stripped "Tesla" from UA; identify via Linux x86_64 + coarse touch + Tesla DPR/viewport/low-mem signature
+  const heuristicTesla = isLinuxX64 && coarsePointer && (dpr153 || vpMatch || (devMem > 0 && devMem <= 4));
+  const isTesla = uaTesla || heuristicTesla;
+
+  let isMcu2 = false;
+  let isMcu3 = false;
+  if (isTesla) {
+    if (/AMD|Radeon|Navi|RDNA|Vega/i.test(gpu)) {
+      isMcu3 = true;
+    } else if (/Intel|HD Graphics|UHD Graphics|Atom/i.test(gpu)) {
+      isMcu2 = true;
+    } else {
+      // MCU2 (Intel Atom) genellikle Chrome <= 96 / dpr 1 / düşük çekirdek; MCU3 (AMD Ryzen) daha yüksek dpr veya güncel Chrome
+      isMcu2 = (chromeMajor > 0 && chromeMajor < 100) || (dpr <= 1 && cores > 0 && cores <= 4 && devMem <= 2 && chromeMajor < 120);
+      isMcu3 = !isMcu2;
+    }
+  }
   return {
     isTesla,
     isMcu2,

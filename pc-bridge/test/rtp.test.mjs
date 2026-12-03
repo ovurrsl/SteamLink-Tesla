@@ -7,6 +7,7 @@ import {
   OPUS_FRAME_SAMPLES,
   H264RtpPacketizer,
   OpusRtpPacketizer,
+  rewriteH264SpsLowLatency,
   splitAnnexBNals,
 } from '../rtp.mjs';
 
@@ -246,4 +247,64 @@ test('OpusRtpPacketizer produces RFC 7587 headers with 48kHz / 960-sample increm
   assert.equal(p3.header.timestamp, 960);
   assert.equal(p3.header.marker, false);
   assert.deepEqual(Buffer.from(p3.payload), frame3);
+});
+
+test('rewriteH264SpsLowLatency injects VUI max_num_reorder_frames=0 and H264RtpPacketizer prepends SPS+PPS before IDR', () => {
+  // Build valid 1280x720 Constrained Baseline (profile_idc=66, POC=2, vui=0) SPS NAL
+  // Bits after 0x67, 0x42, 0xc0, 0x1f:
+  // sps_id=0(1), log2_fn=0(1), poc=2(011), num_ref=1(010), gaps=0(0),
+  // w_mbs=79(0000001010000), h_mbs=44(00000101101), frame_mbs=1(1), direct8x8=1(1), crop=0(0), vui=0(0), stop=1 -> pad 0000
+  const bitStr = '110110100' + '0000001010000' + '00000101101' + '1100' + '10000';
+  const rbspBytes = [];
+  for (let i = 0; i < bitStr.length; i += 8) {
+    rbspBytes.push(parseInt(bitStr.slice(i, i + 8), 2));
+  }
+  const validBaselineSps = Buffer.from([0x67, 0x42, 0xc0, 0x1f, ...rbspBytes]);
+  const patchedSps = rewriteH264SpsLowLatency(validBaselineSps);
+
+  assert.equal(patchedSps[0], 0x67);
+  assert.ok(patchedSps.length > validBaselineSps.length, 'Patched SPS should grow by VUI bitstream_restriction bytes');
+  // Idempotent when max_num_reorder_frames is already 0
+  const patchedAgain = rewriteH264SpsLowLatency(patchedSps);
+  assert.deepEqual(patchedAgain, patchedSps);
+
+  // Truncated/synthetic SPS must be returned byte-for-byte untouched
+  const fakeSps = Buffer.from([0x67, 0x42, 0xe0, 0x1f, 0xaa, 0xbb]);
+  assert.deepEqual(rewriteH264SpsLowLatency(fakeSps), fakeSps);
+
+  // Verify H264RtpPacketizer caches out-of-band codecData and prepends SPS+PPS before bare IDR frames
+  const pps = Buffer.from([0x68, 0xce, 0x3c, 0x80]);
+  const codecData = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x01]),
+    validBaselineSps,
+    Buffer.from([0x00, 0x00, 0x00, 0x01]),
+    pps,
+  ]);
+  const pktizer = new H264RtpPacketizer({
+    mtu: 1200,
+    initialSequenceNumber: 100,
+    initialTimestamp: 9000,
+    patchLowLatencySps: true,
+    injectParameterSetsBeforeIdr: true,
+  });
+  pktizer.setParameterSets(codecData);
+
+  const bareIdrFrame = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21]);
+  const idrPkts = pktizer.packetizeFrame(bareIdrFrame, { timestamp: 18000 });
+  const reassembled = reassembleH264RtpPackets(idrPkts);
+  assert.equal(reassembled.length, 3, 'Bare IDR must have cached SPS and PPS prepended');
+  assert.deepEqual(reassembled[0], patchedSps);
+  assert.deepEqual(reassembled[1], pps);
+  assert.deepEqual(reassembled[2], Buffer.from([0x65, 0x88, 0x84, 0x21]));
+  assert.equal(idrPkts[0].header.marker, false);
+  assert.equal(idrPkts[1].header.marker, false);
+  assert.equal(idrPkts[2].header.marker, true);
+  assert.equal(idrPkts[0].header.timestamp, 18000);
+  assert.equal(idrPkts[2].header.timestamp, 18000);
+
+  // Non-IDR P-frame must NOT have SPS/PPS prepended
+  const pFrame = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x41, 0x9a, 0x22]);
+  const pPkts = pktizer.packetizeFrame(pFrame, { timestamp: 19500 });
+  assert.equal(pPkts.length, 1);
+  assert.deepEqual(Buffer.from(pPkts[0].payload), Buffer.from([0x41, 0x9a, 0x22]));
 });

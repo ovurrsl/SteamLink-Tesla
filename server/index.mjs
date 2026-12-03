@@ -229,6 +229,28 @@ export function createServer(options = {}) {
   });
   const pendingCloudPairs = new Map(); // pairingId -> { accountId, state, pin, cmClient, host, error, createdAt }
   const authHits = new Map();
+  let cloudNat = options.cloudNat || null;
+  let cloudNatPromise = null;
+
+  if (!cloudNat && options.enableCloudTurn) {
+    cloudNatPromise = import('../pc-bridge/nat/index.mjs')
+      .then(({ startNatServices }) => startNatServices({
+        udpPort: options.turnUdpPort ?? (Number(process.env.TURN_UDP_PORT) || 13478),
+        tcpPort: options.turnTcpPort ?? (Number(process.env.TURN_TCP_PORT) || 13479),
+        publicIp: options.publicIp || process.env.STEAMLINK_PUBLIC_IP || null,
+        discoverPublicIp: options.discoverPublicIp !== false,
+        publicRelay: true,
+      }))
+      .then((nat) => {
+        cloudNat = nat;
+        console.log(`[cloud-turn] Hazır udp=${nat.turn.udpPort} tcp=${nat.turn.tcpPort} publicIp=${nat.publicIp || 'auto'}`);
+        return nat;
+      })
+      .catch((err) => {
+        console.error('[cloud-turn] TURN başlatılamadı:', err?.message || err);
+        return null;
+      });
+  }
 
   function clientIp(req) {
     return req.socket?.remoteAddress || 'local';
@@ -891,6 +913,7 @@ export function createServer(options = {}) {
                   experimentalVideoCodec,
                   enableMicrophone,
                   gameId,
+                  ...(cloudNat?.ice?.bridgeIceServers?.length ? { iceServers: cloudNat.ice.bridgeIceServers } : {}),
                   authEntry: {
                     clientId: cloudHostSecret.deviceId,
                     steamId: cloudHostSecret.steamId,
@@ -1077,6 +1100,17 @@ export function createServer(options = {}) {
             h.hostId === hostId && (h.ownerAccountId === account.id || (account.steamId && h.steamId && h.steamId === account.steamId)),
           )
         : hosts.get(`${userKey}:${hostId}`);
+      if (!host && account) {
+        const cloudHost = accounts.getPairedHostSecret(account.id, hostId);
+        if (cloudHost) {
+          if (!cloudNat && cloudNatPromise) await cloudNatPromise;
+          return sendJson(res, 200, {
+            ok: true,
+            iceServers: cloudNat?.ice?.iceServers || [],
+            nat: cloudNat?.ice?.nat || null,
+          });
+        }
+      }
       if (!host || (userKey && host.userKey !== userKey && !account)) return sendJson(res, 200, { ok: true, iceServers: [], nat: null });
       return sendJson(res, 200, {
         ok: true,
@@ -1150,6 +1184,12 @@ export function createServer(options = {}) {
 
   server.on('close', () => {
     clearInterval(cleanupTimer);
+    if (cloudNat) {
+      cloudNat.stop().catch(() => {});
+      cloudNat = null;
+    } else if (cloudNatPromise) {
+      cloudNatPromise.then((n) => n?.stop?.()).catch(() => {});
+    }
     for (const set of hostStreams.values()) {
       for (const r of set) {
         try { r.end(); } catch {}
@@ -1169,7 +1209,9 @@ if (process.env.STEAMLINK_NO_AUTO_LISTEN !== '1') {
   const rawPort = process.env.PORT;
   const parsedPort = rawPort !== undefined && rawPort !== '' ? Number(rawPort) : 3000;
   const PORT = Number.isFinite(parsedPort) && parsedPort >= 0 ? parsedPort : 3000;
-  const server = createServer();
+  const server = createServer({
+    enableCloudTurn: process.env.STEAMLINK_DISABLE_TURN !== '1',
+  });
   server.listen(PORT, () => {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : PORT;

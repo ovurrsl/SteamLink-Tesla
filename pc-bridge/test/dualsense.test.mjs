@@ -20,6 +20,7 @@ import {
   extractVidPid,
   filterGamepadApiPads,
   gamepadMatchesHidDevice,
+  isAuxiliaryGamepadSubdevice,
   isDualSenseEdge,
   normalizeGamepad,
   playGamepadRumble,
@@ -520,6 +521,33 @@ test('DualSense Category 3: graceful fallback on missing navigator.hid, NotAllow
   assert.equal(mgr.getStatus(), 'disconnected');
   assert.equal(mgr.isGamepadSuppressed(padDualSense), false);
   assert.deepEqual(mgr.filterGamepads([padDualSense, padXbox]), [padDualSense, padXbox]);
+
+  // Linux / Tesla hid-playstation auxiliary nodes (Motion Sensors & Touchpad) must NEVER leak into gamepad slots
+  const padMotion = {
+    id: 'Sony Interactive Entertainment DualSense Wireless Controller Motion Sensors (Vendor: 054c Product: 0ce6)',
+    index: 1,
+    mapping: '',
+    buttons: [],
+    axes: [0.01, -0.02, 0.98, 0, 0, 0],
+  };
+  const padTouch = {
+    id: 'Sony Interactive Entertainment DualSense Wireless Controller Touchpad (Vendor: 054c Product: 0ce6)',
+    index: 2,
+    mapping: '',
+    buttons: [{ pressed: false, value: 0 }],
+    axes: [0.4, -0.3],
+  };
+  const padRawLinuxDs = {
+    id: 'Sony Interactive Entertainment DualSense Wireless Controller (Vendor: 054c Product: 0ce6)',
+    index: 0,
+    mapping: '',
+    buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })),
+    axes: [0, 0, 0, -1, -1, 0],
+  };
+  assert.equal(isAuxiliaryGamepadSubdevice(padMotion), true);
+  assert.equal(isAuxiliaryGamepadSubdevice(padTouch), true);
+  assert.equal(isAuxiliaryGamepadSubdevice(padRawLinuxDs), false);
+  assert.deepEqual(filterGamepadApiPads([padMotion, padTouch, padRawLinuxDs], []), [padRawLinuxDs]);
   await mgr.destroy();
 });
 

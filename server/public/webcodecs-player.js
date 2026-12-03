@@ -2,11 +2,11 @@
 // Üstbilgi (12 bayt): [0] codecId (5=HEVC, 8=AV1), [1] flags (bit0=keyframe),
 // [2..5] ts uint32LE, [6..9] frameId uint32LE, [10..11] ayrılmış.
 
-export function createWebCodecsPlayer(canvas, { codec = 'hevc', onError, onFrame } = {}) {
+export function createWebCodecsPlayer(canvas, { codec = 'hevc', onError, onFrame, onRequestKeyframe } = {}) {
   if (!canvas || typeof window.VideoDecoder !== 'function' || typeof window.EncodedVideoChunk !== 'function') {
     return null;
   }
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
   if (!ctx) return null;
 
   const codecStr = codec === 'av1' ? 'av01.0.04M.08' : 'hvc1.1.6.L93.B0';
@@ -32,6 +32,7 @@ export function createWebCodecsPlayer(canvas, { codec = 'hevc', onError, onFrame
     },
     error(err) {
       waitingKey = true;
+      onRequestKeyframe?.();
       onError?.(err);
     },
   });
@@ -50,6 +51,11 @@ export function createWebCodecsPlayer(canvas, { codec = 'hevc', onError, onFrame
       const view = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
       const flags = view.getUint8(1);
       const isKey = (flags & 1) !== 0;
+      if (!isKey && decoder.decodeQueueSize > 4) {
+        waitingKey = true;
+        onRequestKeyframe?.();
+        return;
+      }
       if (waitingKey && !isKey) return;
       waitingKey = false;
 

@@ -1,7 +1,7 @@
 // Resmi Steam Link 1.4.9 / 1.4.5 QSS Ekran Yönlendiricisi, Türkçe Metinler,
 // CPanelDialog, Görsel Kontrolcü Test/Atama Sihirbazı ve DualSense WebHID Arayüzü.
 import { getVendorManifest, resolveVendorAsset } from './theme.js';
-import { detectTeslaHardware } from './stream-prefs.js';
+import { detectTeslaHardware, probeGpuRenderer } from './stream-prefs.js';
 import { controllerLabel, detectDetailedControllerKind } from './gamepad-map.js';
 
 const PREFS_KEY = 'steamlink.qss.prefs.v1';
@@ -11,10 +11,18 @@ const _hwProfile = detectTeslaHardware(
   typeof navigator !== 'undefined' ? navigator.userAgent : '',
   typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1,
   typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 0) : 0,
+  typeof window !== 'undefined' ? {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    deviceMemory: navigator?.deviceMemory || 0,
+    coarsePointer: Boolean(window.matchMedia?.('(pointer: coarse)')?.matches),
+    gpuRenderer: probeGpuRenderer(),
+  } : {},
 );
 
 export const DEFAULT_PREFS = {
   // Genel
+  uiScale: 'Otomatik',             // Otomatik | %80 | %90 | %100 | %110 | %120
   perfOverlay: 'Simgeleri Göster', // Devre dışı | Simgeleri Göster | Detayları Göster
   launchMode: 'Geniş Ekran',       // Geniş Ekran | Masaüstü
   gameShortcuts: 'Etkin',          // Etkin | Devre dışı
@@ -450,12 +458,27 @@ export function initOfficialScreens(bridgeApi) {
     syncAppControls();
   }
 
+  function resolveUiScaleFactor(uiScalePref) {
+    const map = { '%80': 0.8, '%90': 0.9, '%100': 1, '%110': 1.1, '%120': 1.2 };
+    if (map[uiScalePref]) return map[uiScalePref];
+    const w = typeof window !== 'undefined' ? (window.innerWidth || 1280) : 1280;
+    return w > 0 && w <= 900 ? 0.85 : 1;
+  }
+
+  function applyUiScale() {
+    if (typeof document === 'undefined') return;
+    const factor = resolveUiScaleFactor(prefs.uiScale);
+    document.documentElement.style.setProperty('--sl-ui-scale', String(factor));
+    document.documentElement.dataset.uiScale = String(factor);
+  }
+
   function syncAppControls() {
     const videoEl = document.getElementById('remoteVideo');
     const canvasEl = document.getElementById('webcodecsCanvas');
     const perfHud = document.getElementById('perfHud');
     const gamesRow = document.getElementById('slHomeGames');
 
+    applyUiScale();
     const fitVal = prefs.displayStyle === 'Uzat' ? 'fill' : (prefs.displayStyle === 'Yakınlaştır' ? 'cover' : 'contain');
     if (videoEl) videoEl.style.objectFit = fitVal;
     if (canvasEl) canvasEl.style.objectFit = fitVal;
@@ -1262,6 +1285,7 @@ export function initOfficialScreens(bridgeApi) {
       setHeader('Genel', { showBack: true, showHelp: true });
       bodyEl.innerHTML = `
         <div class="qss-options-list">
+          ${renderOptionSelector({ key: 'uiScale', label: 'Arayüz Ölçeği', options: ['Otomatik', '%80', '%90', '%100', '%110', '%120'] })}
           ${renderOptionSelector({ key: 'perfOverlay', label: 'Performans Arayüzü', options: ['Devre dışı', 'Simgeleri Göster', 'Detayları Göster'] })}
           ${renderOptionSelector({ key: 'launchMode', label: 'Başlatma Modu', options: ['Geniş Ekran', 'Masaüstü'] })}
           ${renderOptionSelector({ key: 'gameShortcuts', label: 'Oyun Kısayolları', options: ['Etkin', 'Devre dışı'] })}
@@ -1657,6 +1681,10 @@ export function initOfficialScreens(bridgeApi) {
       e.preventDefault();
       goBack();
     }
+  });
+
+  window.addEventListener('resize', () => {
+    if (prefs.uiScale === 'Otomatik' || !prefs.uiScale) applyUiScale();
   });
 
   applyHomeTurkishStrings();

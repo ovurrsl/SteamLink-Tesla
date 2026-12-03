@@ -1,4 +1,4 @@
-const CACHE = 'steamlink-shell-v19';
+const CACHE = 'steamlink-shell-v20';
 const VENDOR_CACHE = 'steamlink-vendor-v1';
 const SHELL = [
   './',

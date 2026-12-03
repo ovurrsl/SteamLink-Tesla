@@ -113,6 +113,36 @@ test('P0-5 & P0-1: Tesla hardware detection, dpr/MCU viewport scaling, REMB/TWCC
   assert.equal(mcu3.defaultRumble, false);
   assert.equal(mcu3.maxWidth, 1920);
 
+  // 2026.26+ Chromium 148 stripped "Tesla" from UA (DPR 1.53, 1254x784 / 773x601, deviceMemory 2, WebGL GPU)
+  const mcu3UaLess = detectTeslaHardware(
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36',
+    1.53,
+    4,
+    { width: 1254, height: 784, deviceMemory: 2, coarsePointer: true, gpuRenderer: 'ANGLE (AMD, AMD Radeon Graphics, OpenGL 4.6)' },
+  );
+  assert.equal(mcu3UaLess.isTesla, true);
+  assert.equal(mcu3UaLess.isMcu3, true);
+  assert.equal(mcu3UaLess.isMcu2, false);
+
+  const mcu2UaLess = detectTeslaHardware(
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36',
+    1.53,
+    4,
+    { width: 773, height: 601, deviceMemory: 2, coarsePointer: true, gpuRenderer: 'Mesa Intel(R) HD Graphics 505 (APL 3)' },
+  );
+  assert.equal(mcu2UaLess.isTesla, true);
+  assert.equal(mcu2UaLess.isMcu2, true);
+  assert.equal(mcu2UaLess.isMcu3, false);
+
+  // Regular Linux desktop (fine pointer) and Android mobile must NOT be misclassified as Tesla
+  const linuxDesktop = detectTeslaHardware(
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36',
+    1,
+    16,
+    { width: 1920, height: 1080, deviceMemory: 8, coarsePointer: false, gpuRenderer: 'AMD Radeon RX 7800 XT' },
+  );
+  assert.equal(linuxDesktop.isTesla, false);
+
   assert.deepEqual(viewportToStreamSize(960, 600, { dpr: 2, mcuHint: 'mcu3' }), { width: 1920, height: 1200 });
   assert.deepEqual(viewportToStreamSize(960, 600, { dpr: 2, mcuHint: 'mcu2' }), { width: 1280, height: 720 });
   assert.deepEqual(viewportToStreamSize(1280, 800, { dpr: 2, dataSaver: true }), { width: 1254, height: 784 });

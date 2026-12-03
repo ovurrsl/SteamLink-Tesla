@@ -8,7 +8,7 @@ import {
   playGamepadRumble,
 } from './gamepad-map.js';
 import { DualSenseHidManager } from './dualsense-hid.js';
-import { detectTeslaHardware, viewportToStreamSize } from './stream-prefs.js';
+import { detectTeslaHardware, probeGpuRenderer, viewportToStreamSize } from './stream-prefs.js';
 import { createWebCodecsPlayer } from './webcodecs-player.js';
 import {
   applyVendorTheme,
@@ -59,6 +59,13 @@ const TESLA_HW = detectTeslaHardware(
   navigator.userAgent,
   window.devicePixelRatio || 1,
   navigator.hardwareConcurrency || 0,
+  {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    deviceMemory: navigator.deviceMemory || 0,
+    coarsePointer: Boolean(window.matchMedia?.('(pointer: coarse)')?.matches),
+    gpuRenderer: probeGpuRenderer(),
+  },
 );
 
 function getViewportOptions() {
@@ -343,6 +350,31 @@ function updateMuteUi() {
   syncVendorMuteIcon(isMuted);
 }
 
+let audioGesturePrimed = false;
+function primeAudioAutoplay() {
+  if (audioGesturePrimed || !remoteAudio) return;
+  audioGesturePrimed = true;
+  if (!remoteAudio.srcObject) {
+    const prevMuted = remoteAudio.muted;
+    remoteAudio.muted = true;
+    const p = remoteAudio.play?.();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        if (!remoteAudio.srcObject) {
+          remoteAudio.pause?.();
+          remoteAudio.muted = prevMuted;
+        }
+      }).catch(() => {
+        remoteAudio.muted = prevMuted;
+      });
+    } else {
+      remoteAudio.muted = prevMuted;
+    }
+  }
+}
+window.addEventListener('pointerdown', primeAudioAutoplay, { capture: true, passive: true });
+window.addEventListener('keydown', primeAudioAutoplay, { capture: true, passive: true });
+
 function applyAudioSettings({ sendDc = true } = {}) {
   const vol = getVolumePref();
   remoteVideo.muted = true;
@@ -408,7 +440,7 @@ function detectNetworkTransport() {
   const effType = String(conn?.effectiveType || '').toLowerCase();
   const rtt = Number(conn?.rtt || 0);
   const downlink = Number(conn?.downlink || 0);
-  const isTesla = /tesla|qtcarbrowser/i.test(navigator.userAgent || '');
+  const isTesla = TESLA_HW.isTesla || /tesla|qtcarbrowser/i.test(navigator.userAgent || '');
 
   if (rawType === 'cellular') {
     const tag = effType ? effType.toUpperCase() : 'LTE';
@@ -1042,6 +1074,7 @@ async function startWebRtcSession(mode = 'stream') {
     videoDataChannel.binaryType = 'arraybuffer';
     webcodecsPlayer = createWebCodecsPlayer(webcodecsCanvas, {
       codec: expCodec,
+      onRequestKeyframe: () => sendControl({ type: 'pli' }),
       onFrame: () => {
         if (webcodecsCanvas.hidden) {
           webcodecsCanvas.hidden = false;
@@ -1324,6 +1357,10 @@ function updateTouchControllerVisibility() {
   if (!shouldShow && !wasHidden) resetTouchControllerState();
 }
 
+const FAST_POINTER_MOVE_EVENT = typeof window !== 'undefined' && 'onpointerrawupdate' in window
+  ? 'pointerrawupdate'
+  : 'pointermove';
+
 function setupTouchStick(baseEl, axisOffset) {
   let activePointerId = null;
   const nub = baseEl.querySelector('.tc-stick-nub');
@@ -1362,9 +1399,9 @@ function setupTouchStick(baseEl, axisOffset) {
     baseEl.classList.add('dragging');
     updateFromPointer(e.clientX, e.clientY);
   });
-  baseEl.addEventListener('pointermove', (e) => {
+  baseEl.addEventListener(FAST_POINTER_MOVE_EVENT, (e) => {
     if (e.pointerId !== activePointerId) return;
-    e.preventDefault();
+    e.preventDefault?.();
     updateFromPointer(e.clientX, e.clientY);
   });
   baseEl.addEventListener('pointerup', release);
@@ -1418,9 +1455,9 @@ function setupTouchDpad(dpadEl) {
     dpadEl.setPointerCapture?.(e.pointerId);
     updateFromPointer(e.clientX, e.clientY);
   });
-  dpadEl.addEventListener('pointermove', (e) => {
+  dpadEl.addEventListener(FAST_POINTER_MOVE_EVENT, (e) => {
     if (e.pointerId !== activePointerId) return;
-    e.preventDefault();
+    e.preventDefault?.();
     updateFromPointer(e.clientX, e.clientY);
   });
   dpadEl.addEventListener('pointerup', release);
@@ -1471,7 +1508,7 @@ function initInStreamMouseOverlay() {
       lastPointer = { x: e.clientX, y: e.clientY };
       sendInput({ t: 'md', b: e.button === 2 ? 2 : 0 });
     });
-    el.addEventListener('pointermove', (e) => {
+    el.addEventListener(FAST_POINTER_MOVE_EVENT, (e) => {
       if (!mouseModeEnabled || !dragging || !lastPointer) return;
       const dx = Math.round((e.clientX - lastPointer.x) * mouseSpeed);
       const dy = Math.round((e.clientY - lastPointer.y) * mouseSpeed);

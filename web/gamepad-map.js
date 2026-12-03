@@ -476,8 +476,26 @@ export function gamepadMatchesHidDevice(pad, hidDevice) {
   return false;
 }
 
+const AUXILIARY_SUBDEVICE_RE = /\bmotion\s*sensors?\b|\btouchpad\b|\baccelerometer\b|\bgyroscope\b|\bimc\s*sensor\b/i;
+
+export function isAuxiliaryGamepadSubdevice(pad) {
+  if (!pad || typeof pad !== 'object') return false;
+  const id = String(pad.id || '');
+  if (AUXILIARY_SUBDEVICE_RE.test(id)) return true;
+  if (
+    Array.isArray(pad.buttons)
+    && pad.mapping !== 'standard'
+    && pad.buttons.length < 8
+    && Array.isArray(pad.axes)
+    && pad.axes.length > 0
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function filterGamepadApiPads(gamepads, activeHidDevices) {
-  const pads = Array.from(gamepads || []).filter(Boolean);
+  const pads = Array.from(gamepads || []).filter((p) => Boolean(p) && !isAuxiliaryGamepadSubdevice(p));
   const hidList = Array.from(activeHidDevices || []).filter(Boolean);
   if (hidList.length === 0) return pads;
 

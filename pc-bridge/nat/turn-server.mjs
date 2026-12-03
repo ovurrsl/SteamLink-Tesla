@@ -18,6 +18,23 @@ import {
 
 const REALM = 'steamlink.local';
 
+function isPrivateOrLoopbackIpv4(ip) {
+  const parts = String(ip || '').split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+function isBlockedRelayPeer(peerIp, clientAddr) {
+  const cleanClient = String(clientAddr || '').replace('::ffff:', '');
+  if (cleanClient === '127.0.0.1' || cleanClient === '::1') return false;
+  return isPrivateOrLoopbackIpv4(peerIp);
+}
+
 function bindUdp(port, host = '0.0.0.0') {
   return new Promise((resolve, reject) => {
     const sock = dgram.createSocket('udp4');
@@ -47,6 +64,7 @@ export class TurnServer {
     this.requestedUdp = options.udpPort ?? 0;
     this.requestedTcp = options.tcpPort ?? 0;
     this.relayIp = options.relayIp || '127.0.0.1';
+    this.relayBindHost = options.relayBindHost || (this.relayIp === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0');
     this.realm = options.realm || REALM;
     this.udpPort = 0;
     this.tcpPort = 0;
@@ -194,7 +212,7 @@ export class TurnServer {
     }
     const key = this._allocKey(kind, rinfo);
     this._dropAllocation(key);
-    const relay = await bindUdp(0, '127.0.0.1');
+    const relay = await bindUdp(0, this.relayBindHost);
     const relayPort = relay.address().port;
     const alloc = {
       key,
@@ -264,12 +282,12 @@ export class TurnServer {
     if (!this._authed(msg)) return this._unauthorized(msg.tid);
     const alloc = this.allocations.get(this._allocKey(kind, rinfo));
     const peer = decodeXorAddress(attrValue(msg, ATTR.XOR_PEER_ADDRESS));
-    if (!alloc || !peer) {
+    if (!alloc || !peer || isBlockedRelayPeer(peer.ip, rinfo.address)) {
       return buildMessage({
         type: MSG.ALLOCATE_ERROR,
         tid: msg.tid,
         integrityKey: this.key,
-        attrs: [encodeAttr(ATTR.ERROR_CODE, encodeErrorCode(437, 'Allocation Mismatch'))],
+        attrs: [encodeAttr(ATTR.ERROR_CODE, encodeErrorCode(403, 'Forbidden Peer'))],
       });
     }
     alloc.peers.add(peer.ip);
@@ -281,7 +299,7 @@ export class TurnServer {
     const alloc = this.allocations.get(this._allocKey(kind, rinfo));
     const peer = decodeXorAddress(attrValue(msg, ATTR.XOR_PEER_ADDRESS));
     const channelBuf = attrValue(msg, ATTR.CHANNEL_NUMBER);
-    if (!alloc || !peer || !channelBuf || channelBuf.length < 2) return null;
+    if (!alloc || !peer || !channelBuf || channelBuf.length < 2 || isBlockedRelayPeer(peer.ip, rinfo.address)) return null;
     const channel = channelBuf.readUInt16BE(0);
     alloc.peers.add(peer.ip);
     alloc.channels.set(channel, peer);
@@ -293,7 +311,7 @@ export class TurnServer {
     if (!alloc) return null;
     const peer = decodeXorAddress(attrValue(msg, ATTR.XOR_PEER_ADDRESS));
     const data = attrValue(msg, ATTR.DATA);
-    if (!peer || !data) return null;
+    if (!peer || !data || isBlockedRelayPeer(peer.ip, rinfo.address)) return null;
     if (!alloc.peers.has(peer.ip) && peer.ip !== '127.0.0.1') return null;
     alloc.relay.send(Buffer.from(data), peer.port, peer.ip);
     return null;

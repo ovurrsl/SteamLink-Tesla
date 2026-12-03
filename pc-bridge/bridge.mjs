@@ -263,6 +263,8 @@ export function createBridgeSession(options = {}) {
   const h264Packetizer = new H264RtpPacketizer({
     mtu: 1200,
     fps: qualityCfg.framerate,
+    patchLowLatencySps: true,
+    injectParameterSetsBeforeIdr: true,
   });
   const opusPacketizer = new OpusRtpPacketizer({
     samplesPerFrame: 960,
@@ -432,11 +434,15 @@ export function createBridgeSession(options = {}) {
 
     session.on('videoConfig', (cfg) => {
       console.log(`[steam] Video kanalı: ${cfg?.width ?? '?'}x${cfg?.height ?? '?'} codec=${cfg?.codec ?? '?'}`);
+      if (cfg?.codecData && cfg.codecData.length > 0 && (cfg?.codec ?? EStreamVideoCodec.k_EStreamVideoCodecH264) === EStreamVideoCodec.k_EStreamVideoCodecH264) {
+        h264Packetizer.setParameterSets(cfg.codecData);
+      }
       if (!sentCodecData && cfg?.codecData && cfg.codecData.length > 0 && (cfg?.codec ?? EStreamVideoCodec.k_EStreamVideoCodecH264) === EStreamVideoCodec.k_EStreamVideoCodecH264) {
         sentCodecData = true;
-        const nals = splitAnnexBNals(cfg.codecData);
+        const nals = [h264Packetizer.lastSps, h264Packetizer.lastPps].filter(Boolean);
+        const fallbackNals = nals.length ? nals : splitAnnexBNals(cfg.codecData);
         const ts = Math.round((performance.now() - streamStartMs) * 90) >>> 0;
-        for (const nal of nals) {
+        for (const nal of fallbackNals) {
           const pkts = h264Packetizer.packetizeNal(nal, { timestamp: ts, marker: false });
           for (const pkt of pkts) {
             videoTrack.writeRtp(pkt);
@@ -689,6 +695,11 @@ export function createBridgeSession(options = {}) {
 
     if (msg.type === 'pin_submit') {
       void handlePinSubmit(msg.pin);
+      return;
+    }
+
+    if (msg.type === 'pli') {
+      steamSession?.requestKeyframe?.();
       return;
     }
 

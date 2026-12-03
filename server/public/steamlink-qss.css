@@ -54,6 +54,12 @@ body:has(.sl-screen-host:not([hidden])) .app {
   object-fit: contain;
 }
 
+.sl-screen-host:not(.is-logo) > .qss-header,
+.sl-screen-host:not(.is-logo) > .qss-sep,
+.sl-screen-host:not(.is-logo) > .qss-body {
+  zoom: var(--sl-ui-scale, 1);
+}
+
 /* PanelHeader + Separator (shell.qss: 115px height, 64px round buttons, 50px title, 15px separator margins) */
 .qss-header {
   display: grid;

@@ -1,4 +1,4 @@
-import { detectTeslaHardware, viewportToStreamSize } from './stream-prefs.js';
+import { detectTeslaHardware, probeGpuRenderer, viewportToStreamSize } from './stream-prefs.js';
 
 async function checkVideoDecoder(codecStr) {
   if (typeof window.VideoDecoder !== 'function' || typeof VideoDecoder.isConfigSupported !== 'function') {
@@ -22,7 +22,14 @@ async function runProbe() {
 
   const dpr = window.devicePixelRatio || 1;
   const cores = navigator.hardwareConcurrency || 0;
-  const hw = detectTeslaHardware(navigator.userAgent, dpr, cores);
+  const gpuRenderer = probeGpuRenderer();
+  const hw = detectTeslaHardware(navigator.userAgent, dpr, cores, {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    deviceMemory: navigator.deviceMemory || 0,
+    coarsePointer: Boolean(window.matchMedia?.('(pointer: coarse)')?.matches),
+    gpuRenderer,
+  });
   const vp = viewportToStreamSize(window.innerWidth, window.innerHeight, {
     dpr,
     dataSaver: Boolean(navigator.connection?.saveData),

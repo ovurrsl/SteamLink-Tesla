@@ -1,6 +1,8 @@
 /* Resmi Steam Link 1.4.9 / 1.4.5 QSS Ana Ekran (CPanelMain) — Duyarlı Tesla & Masaüstü Ölçekleme
    Referans görünümler: 1280x720 (QSS tabanı), 1254x784 (Tesla ana), 773x601 (Tesla bölünmüş), 1920x1200 (Tesla tam ekran) */
 :root {
+  --sl-ui-scale: 1;
+  --sl-target-min: 24px;
   --sl-bg-0: #071e44;
   --sl-bg-1: #0b3a7a;
   --sl-bg-2: #1565c0;
@@ -88,6 +90,17 @@ html:not(.sl-booting) .app {
   overflow: hidden;
 }
 
+@media (pointer: coarse) {
+  :root {
+    --sl-target-min: 44px;
+  }
+}
+
+:where(button, input:not([type="checkbox"], [type="radio"]), [role="button"], .qss-selector) {
+  min-block-size: var(--sl-target-min, 24px);
+  min-inline-size: var(--sl-target-min, 24px);
+}
+
 /* Duyarlı Ana Sahne (QFrame[type="Panel"]) */
 .home-stage {
   flex: 1;
@@ -100,6 +113,7 @@ html:not(.sl-booting) .app {
   padding: clamp(18px, 4.2vh, 50px) clamp(20px, 3.9vw, 50px) clamp(12px, 2.4vh, 34px);
   color: #ffffff;
   overflow: hidden;
+  zoom: var(--sl-ui-scale, 1);
 }
 
 .sl-home-head {
@@ -121,6 +135,7 @@ html:not(.sl-booting) .app {
   letter-spacing: -0.5px;
   line-height: 1.04;
   color: #ffffff;
+  text-wrap: balance;
 }
 
 .sl-sub {

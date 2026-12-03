@@ -38,27 +38,6 @@ export async function queryStunPublicIp(host = 'stun.l.google.com', port = 19302
 export async function startNatServices(options = {}) {
   const username = options.username || `sl${crypto.randomBytes(4).toString('hex')}`;
   const password = options.password || crypto.randomBytes(12).toString('hex');
-  const turn = new TurnServer({
-    username,
-    password,
-    udpPort: options.udpPort ?? 3478,
-    tcpPort: options.tcpPort ?? 3479,
-    relayIp: '127.0.0.1',
-  });
-  let started = null;
-  try {
-    started = await turn.start();
-  } catch (err) {
-    if (options.udpPort || options.tcpPort) {
-      const fallback = new TurnServer({ username, password, udpPort: 0, tcpPort: 0, relayIp: '127.0.0.1' });
-      started = await fallback.start();
-    } else {
-      throw err;
-    }
-  }
-  const active = started;
-  const localIps = [];
-  const ipv6 = [];
   let publicIp = options.publicIp || process.env.STEAMLINK_PUBLIC_IP || null;
   if (!publicIp && options.discoverPublicIp !== false) {
     try {
@@ -67,6 +46,28 @@ export async function startNatServices(options = {}) {
       publicIp = null;
     }
   }
+  const relayIp = options.relayIp || (options.publicRelay && publicIp ? publicIp : '127.0.0.1');
+  const turn = new TurnServer({
+    username,
+    password,
+    udpPort: options.udpPort ?? 3478,
+    tcpPort: options.tcpPort ?? 3479,
+    relayIp,
+  });
+  let started = null;
+  try {
+    started = await turn.start();
+  } catch (err) {
+    if (options.udpPort || options.tcpPort) {
+      const fallback = new TurnServer({ username, password, udpPort: 0, tcpPort: 0, relayIp });
+      started = await fallback.start();
+    } else {
+      throw err;
+    }
+  }
+  const active = started;
+  const localIps = [];
+  const ipv6 = [];
   const portMap = { ok: false, method: null, mappings: [], error: 'atlanadı' };
   const ice = buildIceConfig({
     publicIp,
